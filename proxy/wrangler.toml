@@ -1,0 +1,26 @@
+name = "ultimate-bar-proxy"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+# Keep responses off the edge cache: every reply is unique and account-specific.
+# (Workers do not cache by default; this documents the intent.)
+
+[vars]
+# 9Router. The model combo is pinned deliberately (see docs/ROUTER.md).
+UPSTREAM_BASE_URL = "https://entitled-indira-leonurium-13070948.koyeb.app/v1"
+UPSTREAM_MODEL = "eridian"
+
+# Free-tier caps, per UTC day.
+DEVICE_DAILY_LIMIT = "40"
+IP_DAILY_LIMIT = "120"
+
+# Set the real key as a secret, never here:
+#   npx wrangler secret put UPSTREAM_API_KEY
+
+[[kv_namespaces]]
+binding = "QUOTA"
+# Replace both ids with the output of:
+#   npx wrangler kv namespace create QUOTA
+#   npx wrangler kv namespace create QUOTA --preview
+id = "2851c7f85f4c431a8650e88d43cf74ef"
+preview_id = "f29a9801d99645e0b924780e44b9161c"

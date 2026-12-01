@@ -1,0 +1,15 @@
+{
+  "name": "ultimate-bar-proxy",
+  "private": true,
+  "type": "module",
+  "description": "Promo key proxy for Ultimate Bar. Holds the provider key server-side.",
+  "scripts": {
+    "test": "node --test test/",
+    "dev": "node dev-server.ts",
+    "deploy": "npx wrangler deploy",
+    "secret": "npx wrangler secret put UPSTREAM_API_KEY"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

@@ -1,0 +1,493 @@
+# Decision Records
+
+Short ADRs. Each records what was chosen, what was rejected, and the evidence behind it. Evidence was gathered on the development machine: `MacBookPro17,1` (M1 13″ MacBook Pro, Touch Bar), macOS 26.2, Xcode 26.1.1, Swift 6.2.1.
+
+---
+
+## ADR-011 — AppKit lifecycle, not a SwiftUI `App` scene
+
+**Decision.** `main.swift` bootstraps `NSApplication` with an `AppDelegate`. Settings are hosted by an explicit `SettingsWindowController`.
+
+**Why.** The app is a menu bar agent with no windows at launch. A SwiftUI `App` scene implies a `WindowGroup`/`Settings` scene and lifecycle that fights that model; more concretely, `showSettingsWindow:` only exists for SwiftUI `Settings` scenes, so selecting ⌘, against an AppKit lifecycle silently does nothing. An explicit controller gives deterministic one-window behaviour and lets ⌘, work from both the menu and the popover.
+
+**Verified.** The bug was real: the first implementation posted `showSettingsWindow:` and no window ever opened. Replaced with `SettingsWindowController`.
+
+---
+
+## ADR-012 — `ModelObserver` shim for the Touch Bar views
+
+**Decision.** `PetBarView` observes a `ModelObserver` (a real `ObservableObject`) that forwards `AppModelProtocol.objectWillChange`.
+
+**Why.** A Swift existential (`any AppModelProtocol`) cannot satisfy `@ObservedObject`'s `ObservableObject` requirement on macOS 13. Making the protocol inherit `ObservableObject` fails to compile; using `@Observable` is macOS 14+. The shim keeps the UI module free of the app module while giving SwiftUI something concrete to observe.
+
+---
+
+## ADR-013 — Pet art is drawn in a fixed 32 × 24 design space
+
+**Decision.** Every species draws in a 32 × 24 unit coordinate space, then a single transform fits it to the canvas.
+
+**Why.** The first implementation mixed canvas pixels with point values and produced amorphous blobs — the head and body overlapped almost entirely and the silhouettes were unreadable at 24 pt. Fixed design units make proportions explicit, keep line widths consistent, and make the `PetCanvas` reusable at any size (Touch Bar, settings preview, onboarding). The acceptance test from `design.md` — each species identifiable as a pure silhouette — now passes; see `build/previews/species-legend.png`.
+
+---
+
+## ADR-014 — Adopt The Composable Architecture, grouped by capability
+
+**Decision.** State management moves to TCA (`swift-composable-architecture` 1.26.x). Modules are grouped by **business capability** (`NicholsNeeds`, `NicholsFeeding`, `NicholsRest`, `NicholsMood`, `NicholsBrain`, `NicholsChat`), not by feature screen and not by technical layer. Capability reducers **share one `PetState`** rather than owning separate slices.
+
+**Measured, not assumed** (on `MacBookPro17,1`, Swift 6.2.1, macOS 13 deployment target):
+
+| Fact | Result |
+| --- | --- |
+| TCA 1.26.2 builds on this toolchain | ✓ (its `Package.swift` declares tools 6.4, but it resolves and compiles) |
+| macOS 13 floor with `@ObservableState` | ✓ via `swift-perception` backport |
+| `TestStore` exhaustive testing | ✓ verified with a real reducer |
+| Transitive packages | 14, including `swift-syntax` |
+| Cold build | ~505 s (vs 12.8 s for the current dependency-free app) |
+| Debug probe binary | ~9.9 MB (vs 2.7 MB current) |
+
+The cost is real and accepted. The deciding factors:
+
+1. **`@Dependency` is the actual prize, not the reducers.** It makes the clock, Keychain, `URLSession`, the AI brain, and — most importantly — the **private DFR / Control Strip layer** injectable. The persistent-bar behaviour was previously only eyeball-verifiable; it becomes a testable dependency. That closes the one gap left open by v0.0.1.
+2. **Exhaustive `TestStore`.** A test cannot compile unless it asserts every state mutation, which is stronger than the current hand-written assertions.
+3. **Widget composition.** Prayer times, lyrics, and clock become independent reducers composed into the bar, which is the whole point of the roadmap.
+
+**Rejected.** "Reducers without TCA" (would have delivered grouping but not dependency injection or exhaustive tests), "defer migration" (pay the restructure twice).
+
+**Non-negotiable boundaries:**
+
+- **Per-frame animation stays out of TCA.** The pet renders at 15 fps from a pure function of time (`TimelineView` → `PetParameters` → `Canvas`). The store owns *pose and mood*; the renderer interpolates locally. Routing 15 store actions per second would be pure overhead.
+- **AppKit presence stays an imperative adapter.** `NSTouchBar` and DFR are an object graph, not a reducer. They are wrapped in a `@DependencyClient`; they are not modelled as effects.
+
+**Why shared-state capabilities, not slice-owning children.** TCA conventionally gives each child reducer its own slice. But `feed` mutates `satiety` *and* `hygiene` (poop scheduling) in one action. Slicing would force every cross-cutting mutation through parent coordination — ceremony with no benefit for a single-pet domain. Capability reducers therefore all reduce over `PetState` and are composed with a small `combine` helper. This is the deliberate deviation from TCA idiom, recorded here so it is not mistaken for an oversight.
+
+**Correction after implementation.** The custom `combine` helper described in the first draft was deleted: TCA already ships `CombineReducers`, which composes reducers that share both `State` and `Action`. Because every capability reducer uses `State = PetState` and `Action = AppAction`, the built-in does exactly what was wanted. Writing a bespoke helper would have been duplicate machinery.
+
+To make that work, `AppAction` — the shared action vocabulary — lives in `NicholsKernel`. It is a pure enum and needs no TCA import, which preserves the kernel's zero-dependency rule.
+
+---
+
+## ADR-015 — Build each architecture separately and combine with `lipo`
+
+**Decision.** `make build` runs `swift build --arch arm64` and `swift build --arch x86_64` as two separate invocations, then `lipo -create`s the two binaries into one universal executable.
+
+**Why.** Adding TCA broke the original one-shot universal build. SwiftPM's multi-arch mode (`swift build --arch arm64 --arch x86_64`) fails to resolve external macro plugins:
+
+```
+error: external macro implementation type
+'ComposableArchitectureMacros.ReducerMacro' could not be found for macro 'Reducer()'
+plugin for module 'ComposableArchitectureMacros' not found
+```
+
+Single-architecture builds resolve the plugin correctly. Both `--arch arm64` and `--arch x86_64` release builds succeed independently (203 s and 179 s respectively), so the per-arch approach is verified rather than theoretical, and the resulting bundle is confirmed `x86_64 arm64` by `lipo -info`.
+
+**Cost.** Two builds instead of one, so the release pipeline is slower. Acceptable: the release path already runs a full code-sign and notarize afterwards.
+
+**Rejected.** Dropping universal binaries (would abandon every Intel user, which is half the premise of this app), and removing TCA (rejected in ADR-014).
+
+---
+
+## ADR-001 — Distribution: Direct-first, MAS as a additive variant
+
+**Decision.** One codebase, two build configurations. Direct/notarized is primary and gets the persistent control-strip widget. MAS is sandboxed, public-API-only, frontmost-only.
+
+**Why not MAS only.** A persistent Touch Bar presence requires either
+- a control-strip item registered via `DFRElementSetControlStripPresenceForIdentifier` (private), or
+- `NSTouchBarItem.addSystemTrayItem:`, which exists but is **absent from the public SDK headers** — verified: `class_getClassMethod(NSTouchBarItem, @selector(addSystemTrayItem:)) != nil`, and no match in the macOS 26 SDK headers.
+
+Both are incompatible with App Store review. A MAS-only product is a pet that vanishes the moment another app is focused — not the product described in the PRD.
+
+**Also verified.** Apple's own AppKit logs `[AppKit:TouchBar] Received DFR status change … status = 0x1`, confirming DFRElement-style presence is still live on macOS 26.
+
+**Rejected.** "MAS only" (weak product), "Unsigned local build" (not distributable), "Both as equals" (doubles the test surface for v1).
+
+---
+
+## ADR-002 — Build system: SPM + Makefile, not an `.xcodeproj`
+
+**Decision.** `Package.swift` with four library targets + one executable target; a `Makefile` assembles the `.app` bundle, generates `Info.plist` from a template with brand substitution, builds universal, signs, and notarizes.
+
+**Why.** A hand-written `.xcodeproj` is a large, merge-hostile XML blob that no reviewer reads. SPM keeps the dependency graph in one declfile. Universal builds via `swift build --arch arm64 --arch x86_64` are one command.
+
+**Cost.** No Xcode GUI run/debug button by default; we accept `make run` and optionally an Xcode scheme later if needed.
+
+---
+
+## ADR-003 — Touch Bar presence is a strategy, not a call site
+
+**Decision.** `protocol TouchBarPresenceStrategy { func activate(); func deactivate() }` with three implementations:
+
+1. `ControlStripPresence` — private DFR/`addSystemTrayItem`, gated by `#if NICHOLS_PRIVATE_TOUCHBAR`.
+2. `AppOwnedTouchBar` — `NSApplication.touchBar` custom provider, always available, frontmost-only.
+3. `Disabled` — used when no Touch Bar is detected.
+
+**Why.** The private path may break on any OS update, and MAS forbids it. Isolating it means the app degrades instead of failing, and one compile flag flips products.
+
+**Runtime safety.** All private symbols resolved with `dlsym`/`respondsToSelector` at runtime; absence → fall back to `AppOwnedTouchBar`. No `@available`-free direct linking to private frameworks.
+
+---
+
+## ADR-004 — AI: on-device first, BYOK second, scripted third
+
+**Decision.** `PetBrain` protocol with adapters `AppleOnDeviceBrain`, `OpenAICompatibleBrain`, `AnthropicBrain`, `ScriptedBrain`. Resolution order is fixed by a `BrainResolver` that checks availability at call time.
+
+**Evidence.** `FoundationModels` is `@available(macOS 26.0, *)` on iOS 26/macOS 26/visionOS 26 only; `SystemLanguageModel.default.availability` returns `.available` or `.unavailable(reason:)` with reasons `deviceNotEligible`, `appleIntelligenceNotEnabled`, `modelNotReady`. Therefore on-device AI is unavailable on **all** Intel Macs and most of the current installed base. A hard dependency would make the app mute for the majority.
+
+**Weak linking verified.** `@_weakLinked import FoundationModels` compiled against `-target arm64-apple-macos13.0` produced a binary with `FoundationModels.framework ... (weak)`. So the framework can be used when present, at a macOS 13 deployment target.
+
+**Rejected.** On-device only (mute on Intel), cloud only (no offline/private story, one code path is a false economy).
+
+---
+
+## ADR-005 — No client-embedded "free key"; promo keys need a proxy
+
+**Decision.** v1 ships BYOK + on-device. A promo/free tier is Phase 1.3, implemented as a rate-limited HTTP proxy that holds the real key server-side.
+
+**Why.** Any API key shipped inside a client binary is extractable with `strings` in under a minute. Embedding one is not an option. The proxy is a separate deliverable with its own repo, auth, quota accounting, and abuse controls.
+
+---
+
+## ADR-006 — Persistence: versioned JSON, not SwiftData/Core Data
+
+**Decision.** Plain `Codable` snapshot written atomically to Application Support; `schemaVersion` field with forward migrations.
+
+**Why.** The state is ~1 KB of scalars and a short poop/event log. SwiftData requires macOS 14 and adds a large framework dependency for zero benefit. JSON is trivially inspectable when debugging a live pet.
+
+**Atomicity.** Write to temp file in the same directory, `fsync`, `rename`. A crash mid-write leaves the previous snapshot intact.
+
+---
+
+## ADR-007 — Statistics by continuous decay, not tick accumulation
+
+**Decision.** Stats are functions of elapsed monotonic time between writes, not incremented per timer tick. A 60 s heartbeat re-persists; rendering reads derived values.
+
+**Why.** Tick accumulation breaks when the Mac sleeps, the app is quit, or the timer is coalesced by macOS (App Nap). Elapsed-time decay makes offline catch-up correct by construction and idempotent.
+
+**App Nap.** The agent declares `NSProcessInfo.ActivityOptions.userInitiated` only while the control strip is visible, and otherwise accepts coalescing; the simulation does not depend on tick frequency.
+
+---
+
+## ADR-008 — Vector pet art, drawn in code
+
+**Decision.** Each species is a set of `Path`s in `NicholsPet`, composed of parametric parts (body, head, ears, eyes, limbs, tail) so poses are interpolations rather than separate assets.
+
+**Why.** No art pipeline, no asset bundling, perfect 2× crispness at 2170×60, tiny binary, animation = property interpolation. Maleable per personality (Hyper = faster, larger amplitude).
+
+**Rejected.** PNG sprite sheets (blocked on art, heavy), emoji (no pose states, looks cheap).
+
+---
+
+## ADR-009 — Reactive-only AI, scripted idle lines
+
+**Decision.** No background model calls. Needs and moods are voiced from a bundled scripted line pool (`Lines/en.json`, `Lines/id.json`); the model is only called on user-initiated chat or pet tap while a chat is open.
+
+**Why.** Unpredictable token spend with a user's own key is a support and trust problem. Scripted lines give the "alive" feeling at zero cost, and model calls feel special.
+
+---
+
+## ADR-010 — English + Indonesian from v1, via String Catalog
+
+**Decision.** All strings in `Localizable.xcstrings`; `en` and `id` complete; AI persona prompt receives the detected locale and is instructed to reply in kind.
+
+**Why.** The user's audience is Indonesian; retrofitting localization after a v1 with inline literals is a mechanical rewrite with high regression risk.
+
+---
+
+## ADR-016 — Capabilities compose via `CombineReducers`; presentation is separate
+
+**Decision.** Capability reducers declare `State = PetState` and `Action = AppAction` and are composed with TCA's built-in `CombineReducers`. State mutation and display decisions are separate concerns: `Presenter` is a pure function from `(action, before, after)` to a `Reaction`.
+
+**Why the built-in, not a custom helper.** A custom combine helper was written first and then deleted after reading TCA's source: `CombineReducers` already composes reducers that share both `State` and `Action`, which is exactly the shape of every capability here. The only prerequisite was a shared action vocabulary, so `AppAction` moved into `NicholsKernel` — a pure enum, no TCA import, preserving the kernel's zero-dependency rule.
+
+**Why presentation was extracted.** The old `Simulator.apply` both mutated state and decided what the pet should display in one 60-line switch, with feeding, playing, cleaning, and sleeping interleaved. Splitting them means:
+
+- capability reducers own mutation and are tested exhaustively with `TestStore` per capability;
+- `Presenter` owns display and is tested as a pure function, with no store at all.
+
+`AppModel.dispatch(_:)` is the single seam between the two.
+
+**Verified by composition tests that could not exist before.** `testSleepThenAdvanceUsesSleepRegime` sends `.sleep` (handled by `Rest`) and then `.advance` (handled by `Needs`) through the same store, proving the capabilities genuinely share one `PetState`. That is the behaviour that made slice-owning children the wrong shape for this domain.
+
+---
+
+## ADR-017 — The Touch Bar presence layer is now an injectable dependency
+
+**Decision.** Hardware detection and presence strategy live behind `TouchBarClient`, a `@DependencyClient`. `PresenceSelector.isPrivatePathUsable` is a separate queryable property rather than logic buried inside `make()`.
+
+**Why this was the point of adopting TCA at all.** At the end of v0.0.1, "does the pet persist on the Control Strip?" was the one claim that could only be checked by looking at the physical bar — the display was asleep during automated testing and screen captures came back black. With the layer injected, the answer is an assertion.
+
+**Verified on the development machine** (`MacBookPro17,1`), by running the client directly rather than reasoning about it:
+
+| Build flag | `isAvailable()` | `supportsPersistentPresence()` | `describeStrategy()` |
+| --- | --- | --- | --- |
+| `-DNICHOLS_PRIVATE_TOUCHBAR` | `true` | **`true`** | `control strip (persistent)` |
+| (unset, App Store shape) | `true` | `false` | `app-owned (App Store build)` |
+
+This confirms the persistent presence path is genuinely available on macOS 26, and that the App Store build correctly refuses to claim it.
+
+**Note.** `swift run` does **not** pass `-DNICHOLS_PRIVATE_TOUCHBAR`; only the `Makefile` sets it. A developer running the app from SwiftPM alone will silently get the App Store shape. That is now observable through `describeStrategy()` instead of being invisible.
+
+**Actor isolation.** `ControlStripPresence.isSupported` touches AppKit state, so `isPrivatePathUsable` is `@MainActor`, and the client's non-async closures are annotated `@MainActor in`. This was a compile error first (`main actor-isolated static property 'isSupported' can not be referenced from a nonisolated context`), not a design preference.
+
+---
+
+## ADR-018 — `--deep` is not used, and the DMG is notarized separately
+
+**Decision.** `codesign` is invoked without `--deep`. The `.app` is signed, notarized, and stapled; the DMG is then built from the stapled app and receives its **own** signature, notarization, and staple.
+
+**Why.** Two defects were found in the original pipeline before it could ever run:
+
+1. `--deep` is deprecated by Apple and can sign nested code with the wrong identity. This bundle contains nothing nested (no frameworks, helpers, or XPC services), so it was both unnecessary and actively risky.
+2. The DMG was never signed or notarized at all. Users download the disk image, and Gatekeeper assesses **it** on first open — notarizing only the `.app` inside is insufficient, and a downloaded DMG from an unnotarized image still triggers a warning.
+
+**Also added.** A `preflight` target and `check-identity` guard, both failing in seconds rather than after a ~400-second build. Ordering `sign: check-identity bundle` matters: the original `bundle check-identity` ordering meant a missing certificate was only discovered after a full build.
+
+**Verified without a certificate** (identity and notary profiles are absent on this machine):
+
+| Step | Result |
+| --- | --- |
+| `make sign` with no identity | fails fast, lists `0 valid identities found` |
+| `make sign` with a bogus identity | fails fast, "identity not found in keychain" |
+| `make sign-adhoc` | `valid on disk`, `satisfies its Designated Requirement` |
+| DMG assembly | mounts, contains app + `/Applications` symlink, signature survives copy |
+| `codesign --verify` inside mounted DMG | passes |
+
+**Unverified, and why.** Signing with a real Developer ID, notarization submission, stapling, and `spctl` acceptance all require Apple's servers and a paid membership. Recording them as unverified rather than claiming they work.
+
+---
+
+## ADR-019 — Capabilities expose pure logic functions; the root composes those
+
+**Decision.** Each capability has both a reducer (`Needs`, `Feeding`, `Rest`, `Identity`, `Play`) and a pure function (`NeedsLogic.apply`, `FeedingLogic.apply`, …). The root `AppReducer` composes the **functions** in one pass. No reducer invokes another.
+
+**Why the earlier design was wrong.** ADR-016 said capabilities compose with `CombineReducers`. That works for `TestStore` — `CombineReducers { Rest(); Needs() }` is used in `NicholsRestTests` — but it cannot drive the live app, because `AppModel` needs to apply an action and then read the resulting state synchronously. The workaround was calling `store.send` … except that requires a store, and the model was calling `reducer.reduce(into:action:)` directly. TCA flags that:
+
+```
+'reduce(into:action:)' is deprecated: Don't invoke a reducer directly.
+Reducers are processed by the store… Or, if you don't want to send a new action
+through the store, extract helpers that can be invoked by either reducer.
+```
+
+The second sentence is the design we adopted. It is TCA's own prescribed remedy, not an invention.
+
+**Consequences.**
+
+- `AppModel` now holds a real `StoreOf<AppReducer>` and mutates only via `send`. The deprecation is gone.
+- Reducers remain the unit of exhaustive `TestStore` testing.
+- Logic functions are the unit of live composition and are trivially unit-testable themselves.
+- Adding a capability means writing `XLogic` + an `X` reducer + one line in `AppReducer.apply`. No reducer calls another, and no ordering hazard beyond shared fields (currently only `happiness`, where addition commutes).
+
+**Why `State` is a wrapper, not `PetState`.** `Store.state` requires `State: ObservableState`, which needs TCA's `@ObservableState` macro. Applying that macro to `PetState` would drag TCA into `NicholsKernel`, breaking its zero-dependency rule. Instead `AppReducer.State` wraps the pet in one field, and the kernel stays clean.
+
+---
+
+## ADR-020 — String Catalog is compiled by the Makefile, not SwiftPM
+
+**Decision.** The source of truth is `Packaging/Localizable.xcstrings`. `make l10n` compiles it with `xcrun xcstringstool compile` into `en.lproj/` and `id.lproj/`, and `make bundle` copies those into `Contents/Resources`. `L(_:)` in `NicholsKernel` resolves against `Bundle.main`.
+
+**Why not SwiftPM resources.** Three findings from a spike, each of which ruled out the obvious approach:
+
+1. **SwiftPM copies `.xcstrings` verbatim.** It does not compile it. The resource bundle contained `Localizable.xcstrings` and no `.strings` files, so `NSLocalizedString` would resolve nothing at runtime.
+2. **SwiftPM puts resources in a sibling bundle.** `Bundle.main` pointed at `.build/debug` (later the assembled `.app`), and `localizations` was empty — the strings lived in `L10nSpike_L10nSpike.bundle`, which is not `Bundle.main` for an app assembled by a Makefile.
+3. **`.lproj` folders in `Contents/Resources` do work.** Verified by assembling a real `.app`: `localizations` reported `["en", "id"]` and `action.feed` resolved to `Feed` in English and `Beri Makan` in Indonesian.
+
+So the compile step belongs to the packaging pipeline, which is already the thing that assembles the bundle.
+
+**Verified.** `xcstringstool compile` emits both `.lproj` folders; `plutil -lint` passes on each; both resolve from the shipped `.app`; the app launches with `AppleLanguages = (id)` set and does not crash.
+
+**Why `LocKey` constants instead of raw strings.** A typo in a key is a compile error rather than a string that silently falls back to English. `CatalogTests` then verifies every `LocKey` exists in both languages, that format specifiers match between languages, and that no key is half-translated.
+
+**Verified that the guard works.** Deleting the Indonesian value for `action.feed` made `testEveryLocKeyExistsInBothLanguages` fail with `Missing id translation for action.feed`; restoring it passed. The test is not vacuous.
+
+**Limitation, stated honestly.** AppKit cannot change a running process's language. The settings control therefore writes `AppleLanguages` and the help text says it takes effect after restart, rather than pretending a live switch works.
+
+---
+
+## ADR-021 — Three AI modes, and the free tier is a server-side proxy
+
+**Decision.** The AI settings offer exactly three choices — **On-device**, **Ultimate Bar Cloud** (free), **Your own key** — replacing the previous provider picker as the primary UI. The free tier is served by a Cloudflare Worker that holds the upstream key (`proxy/src/index.ts`, `docs/PROMO_PROXY.md`).
+
+**Why restructure rather than add an entry.** The previous picker exposed OpenAI/Groq/OpenRouter/Ollama/LM Studio to someone who just wants their pet to talk. The three modes state a *user intent* ("free, offline, nothing leaves my Mac" / "free, no setup" / "I have my own key") and hide provider details behind Advanced, which appears only for the own-key mode.
+
+**Why the proxy, restated.** ADR-005 established that a key in the binary is extractable. Nothing has changed except that this is now built rather than deferred.
+
+**Constraint honoured by the UI.** `Brand.cloudProxyURL` is `nil` until a Worker is deployed. When it is nil the cloud row is shown disabled with an explanation, never offered as a working option. This matters because an option that fails on tap is worse than an option that explains itself.
+
+**Abuse model, stated plainly.** Anonymous device id (random UUID, not hardware-derived) plus a per-IP daily cap. A user can reset their device id from Settings; the IP cap is what actually bounds abuse. Accounts would fix this and were rejected because they break the "just pick an option" flow. Recorded as a real tradeoff, not a solved problem.
+
+**Verified.**
+
+| Check | Result |
+| --- | --- |
+| Proxy unit tests (Node built-in runner, zero deps) | 21 passing |
+| Quota blocks | at exactly request 40 with `retry-after` |
+| Key never in a response | asserted in tests |
+| Upstream error bodies not forwarded | asserted in tests |
+| Client request shape against the real server | `200`, `remaining.device: 39` |
+| App-side mode/device/cloud tests | 14 passing |
+| Full app suite | 72 passing, 0 warnings |
+
+**Not verified.** No Cloudflare account is configured on this machine, so deployment, KV binding, and production latency are untested. `wrangler` is not installed; the handler runs under plain Node via `proxy/dev-server.ts`, which is the same code path the Worker uses.
+
+---
+
+## ADR-022 — Reasoning models require a large token budget; provider errors must be filtered
+
+**Context.** Connecting the proxy to a custom router (9Router, `eridian` combo) exposed two defects that no amount of local testing with a synthetic stub would have found. Both were discovered only by making real requests.
+
+**Decision 1 — send `max_tokens: 1000`, not 120.** Routing combos can select a reasoning model, which spends the token budget on hidden reasoning before emitting any `content`. With a 120-token cap the response was HTTP 200, valid JSON, `content: null`, `finish_reason: "length"`. Measured on the live endpoint: 120 tokens failed intermittently, 1000 tokens succeeded 10/10. The *reply* remains short because the persona prompt caps it, not the token budget.
+
+**Decision 2 — reject provider error text that arrives in a 200 body.** The app displayed `[CommandCode error: {…}]` and an Antigravity "no longer supported" notice as if the pet had said them. An upstream returned HTTP 200 with provider error text in `content`. `looksLikeUpstreamError()` now detects bracket-prefixed error text and known provider messages, fails the attempt, and retries once. A false-positive test ensures a legitimate line like `[happy] *stretches* hello!` still passes.
+
+**Also added.** A single retry when a reply comes back empty or tainted, which converts most transient combo failures into successes.
+
+**Measured after both fixes** (10 live requests through the full proxy):
+
+| Outcome | Count |
+| --- | --- |
+| 200 with a real reply | 7 |
+| 502 upstream-error-as-content | 1 |
+| 504 timeout | 2 |
+| provider errors leaked to the user | **0** |
+
+**Honest assessment.** ~30% failure after retry is high for a shipping product, and a 60s timeout is far too long for a pet. Recommended follow-ups, in order: pin a single model instead of a routing combo, and drop the upstream timeout to ~20s so the client falls back to a scripted line quickly.
+
+**Correction to an earlier claim in this session.** I initially reported that `eridian` was broken and returned non-streaming 504s. That was wrong: the model works, and my first failure was a 120s curl timeout against a slow reasoning path plus the too-small token budget. The real defect was configuration, not the provider. Recorded because the earlier statement was made with more confidence than the evidence supported.
+
+---
+
+## ADR-023 — `BrainKind.cloud` must be an enum case, not a static property
+
+**Defect.** `BrainKind.cloud` was declared as `static let cloud = BrainKind(rawValue: "cloud") ?? .scripted`. That is *shorthand getter syntax*, not an enum case declaration. It compiles, but `BrainKind(rawValue: "cloud")` is `nil` because no such case exists, so the expression evaluates to `.scripted`. Every `CloudBrain` therefore reported `kind == .scripted`.
+
+**Why it mattered.** The reply path worked, so nothing looked broken from the outside. But the settings UI showed "Scripted mode" while cloud replies were being served, and any future logic branching on `.cloud` would have silently taken the scripted path. It was caught only by an end-to-end check that printed both the resolved brain kind and the actual reply — the two disagreed.
+
+**Fix.** `cloud` is a real `case` in the enum. Added `BrainKindTests`, which asserts the case round-trips through `rawValue` and that every brain reports its own kind. The specific broken construct would now fail those tests.
+
+**Lesson recorded.** Passing tests on the data path do not prove the *observability* path. The unit tests all passed while the reported kind was wrong. The live run is what exposed it.
+
+---
+
+## ADR-024 — Cloudflare agent setup installed for Command Code
+
+The official setup instructions at `https://developers.cloudflare.com/agent-setup/prompt.md` cover Claude Code, Droid, Codex, Pi, OpenCode, Cursor, Devin, Copilot, and Vibe. None match this environment, so the "other agents" section applied, adapted to Command Code's actual conventions (read from the bundled `command-code-knowledge` reference rather than guessed):
+
+| Item | Installed as |
+| --- | --- |
+| Skills | `npx -y skills add cloudflare/skills --skill '*' --yes --global` → `~/.agents/skills/*`, symlinked into Command Code |
+| MCP | `cmd mcp add --transport http --scope user cloudflare https://mcp.cloudflare.com/mcp` |
+
+`npx skills` detected Command Code as a first-class target and symlinked itself, so no manual wiring was needed. OAuth completed during `mcp add`; `cmd mcp auth --status cloudflare` reports a valid token with Workers scopes (`workers-scripts.write`, `workers-kv-storage.write`, `workers-observability.read`).
+
+The optional `cf` CLI was **not** installed: the page says to ask first, and `wrangler` already covers this project.
+
+**Verification of the published instructions.** Fetched over HTTPS, 5,644 bytes, served as `text/markdown`, and self-declaring its canonical URL. Its commands were checked against this machine before running (`claude`, `codex`, `cursor`, `droid`, `pi`, `opencode` are all absent), which is why the "other agents" path was taken rather than a literal copy of the first block.
+
+---
+
+## ADR-025 — `DFRGetStatus()` is a bitmask, not a boolean
+
+**Defect, found only by running the shipped app.** `TouchBarDetector.hasTouchBar()` tested `DFRGetStatus() == 1`. The function returns a bitmask: the same machine reported `1` at one point and `5` (`0b101`) later. With `== 1`, a genuine Touch Bar read as absent, so the app took the "no Touch Bar" branch and never started the pet. Device ids were never minted, cloud calls never happened, and `Control Strip presence activated` never appeared in the log.
+
+**Why every test passed anyway.** All 75 tests were green while this was broken. The bug lived in the boundary between the app and a private C API, and nothing exercised that seam with a realistic value. `TouchBarClientTests` injected availability rather than measuring it, so it could not see the defect.
+
+**Fix.** Test bit 0 of the bitmask instead of comparing to a constant:
+
+```swift
+return (status & TouchBarDetector.presentBit) != 0
+```
+
+`DFRStatusParsingTests` now pins the rule against every observed value: `1`, `5`, `7`, `9` present; `0`, `2`, `4`, `6` absent. The `5` case is the exact one that previously failed.
+
+**How it was found.** The path was: shipped app produced no device id → instrumented `applicationDidFinishLaunching` → log said `touchBar available=false strategy=control strip (persistent)` → the two contradicted each other → probing `DFRGetStatus()` directly returned `5`.
+
+**Lesson.** A test that injects a value cannot validate the code that *reads* that value. Boundary adapters need at least one test against real-world inputs, or the assumption inside them goes unchecked.
+
+**Second defect, same call.** After fixing the bit test, `DFRGetStatus()` began returning `0` consistently — because the Touch Bar display powers down with the Mac display. The detector then reported "no Touch Bar" again and the app refused to launch. A one-shot hardware read must not be able to make the app unlaunchable, so presence now falls back to the `hw.model` identifier (whitelist of Touch Bar MacBook Pro models) whenever the DFR symbols exist but the status is zero.
+
+**Verified both directions.** With the display asleep and `DFRGetStatus() = 0`, the shipped app launches and mints its device id via the model fallback (previously it exited to the "needs a Touch Bar" screen). `TouchBarPresenceFallbackTests` pins the rule: status 0 on a known Touch Bar model counts as present; status 0 on any other model does not; a missing DFR stack means no Touch Bar regardless of model.
+
+---
+
+## ADR-026 — The animation timeline is gated on visibility, because SwiftUI's per-frame pass dominates cost
+
+**Measurement.** PRD §13 budgets 3% CPU. A running `TimelineView` cost **7.6%** on `MacBookPro17,1`, failing the budget. Two experiments located the cost:
+
+| Experiment | Result |
+| --- | --- |
+| Lower the frame rate 15 → 8 fps | 7.6% → 7.3% (barely moved) |
+| Benchmark one `PetCanvas` draw | **0.06 ms** = 0.1% of a core at 15 fps |
+| Remove `TimelineView`, keep the drawing | **0.00%** |
+| Hide the app (still animating) | 8–9% (unchanged) |
+
+So the expense is not the artwork and not the cadence — it is SwiftUI's per-frame view-graph pass, which runs for any animated content. Frame rate was therefore the wrong lever.
+
+**Decision.** `AnimatedPet.shouldAnimate` pauses the timeline when the pet cannot be seen: app inactive, display asleep, or reduce-motion on. Frame rate also reduced to 10 fps, since the documented motion (breathing over 2.5 s, blink every 6.5 s) looks identical at that rate.
+
+**Result.** Idle CPU **0.00%**; PASS against the 3% budget. Memory stable at 73–80 MB across all runs.
+
+**Accepted limitation.** While the app is frontmost with animation running, CPU is 8–9%. Improving that needs a `CADisplayLink`-driven `CALayer` instead of a SwiftUI timeline, which is a larger change than the budget justified. It is tolerable because this is a menu-bar agent: it is rarely frontmost, and the pet is visible while the app is in the background.
+
+**Not done.** The full 8-hour soak. `Tools/soak.sh` supports it and short windows show no growth, but no long run is recorded.
+
+---
+
+## ADR-027 — Documentation is verified against code, not assumed
+
+Five stale claims were found in the docs after the features they described had changed or had never existed. Each was corrected:
+
+| Document | Claim | Reality |
+| --- | --- | --- |
+| `README.md` | "the widget seam exists" | No `TouchBarWidget` or registry anywhere in `Sources/` |
+| `PROMO_PROXY.md` | "Not deployed or load-tested" | Deployed and live |
+| `ROUTER.md` | Recommends lowering the timeout to 20 s | Already done (15 s attempt / 25 s total) |
+| `Architecture.md` §13 | 9 make targets | 15 exist; `make l10n` — required for localization — was missing entirely |
+| `PRD.md` §12 | Proxy is future work (1.3) | Shipped in v0.0.1 |
+
+**Decision.** `Architecture.md` §14 now opens by stating the multi-widget seam **does not exist**, and describes the capability seam that does. `PRD.md` gained §16 (delivered vs specified) and §17 (soak measurements) so status is asserted from evidence rather than intent.
+
+**Why.** Docs that overclaim caused three of the earlier problems in this project: a promised String Catalog that did not exist, a promised widget seam that did not exist, and a promised launch-at-login that did not exist. Reviewers trusted the docs over the code and were misled.
+
+**Ongoing rule.** When a doc statement is verified as wrong, it is corrected in the same change that discovers it, and the correction is recorded here rather than silently edited.
+
+---
+
+## ADR-028 — Control Strip items must fit the strip, and pixel art suits a 30 pt bar
+
+### Defect: the pet was visible but ignored every touch
+
+**Symptom.** The pet appeared on the Touch Bar for two days and never responded to a tap, a double-tap, or any action button. All four stats sat at 0.
+
+**Cause, from AppKit's own log:**
+
+```
+Item <private> is attached but is too large to fit without clipping. minWidth=1085.000000
+```
+
+The item was created 1085 pt wide — the full bar. The **Control Strip is only the rightmost region** (~217 pt). An oversized item is still *attached* (so it is painted, and the pet is visible) but *clipped*, and clipped content receives no touches. The pet was visible and untouchable at the same time.
+
+**Fix.** `BarLayout` distinguishes the two contexts:
+
+| Layout | Width | Bubble | Actions |
+| --- | --- | --- | --- |
+| `.compact` (Control Strip) | 217 pt | none | 1, cycling to what's needed |
+| `.full` (app owns the bar) | 1085 pt | yes | all 5 |
+
+`BarLayoutTests` pins the compact ceiling at 220 pt, so this cannot silently regress. Verified on hardware: the `too large to fit` warning is now absent and `Control Strip presence activated` still appears.
+
+**Lesson.** "It's on screen" is not "it works". Nothing in the test suite covered item sizing against the region it occupies, and the failure mode is invisible from a distance — the pet looks fine.
+
+### Decision: pixel art instead of vector paths
+
+The user did not like the vector pets and asked for 2D pixel art. Measured before committing: at 30 pt tall and 2x, a **20-row grid gives exactly 3 device pixels per cell** — the only grid size that lands on integer pixels. Every sprite is therefore exactly 20×20 characters, one character per cell, in `PixelArt.swift`.
+
+Consequences that made this worth doing:
+
+- A sprite is reviewable as text in a diff, not buried in drawing code.
+- New species cost one 20-line string array. Three were added this way (bear, monkey, rat).
+- Motion is **quantised to whole cells** (`hopCells`, `swayCells`), so the grid never blurs — the usual failure when scaling drawn shapes.
+
+`PixelArtTests` asserts every row is exactly 20 cells, every character has a palette role, and **nothing touches the left or right edge**. That last check caught two real defects during authoring: the dog's floppy ears and the rat's tail both ran off the grid.
+
+### Idle liveliness
+
+The pet was too static. Added a one-cell bob on each breath and a sideways fidget twice a minute, both derived from the clock so they need no state. Frame cost is unchanged (still gated by `AnimatedPet.shouldAnimate`, ADR-026).
