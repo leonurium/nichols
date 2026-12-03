@@ -1,5 +1,7 @@
 import AppKit
+import SwiftUI
 import NicholsKernel
+import NicholsTray
 
 /// How the pet gets onto the Touch Bar. Selected at launch based on hardware
 /// and build configuration. Every implementation degrades rather than fails.
@@ -74,17 +76,29 @@ public final class ControlStripPresence: NSObject, TouchBarPresenceStrategy, NST
         bar.defaultItemIdentifiers = [identifier]
         touchBar = bar
 
-        DFRBridge.shared.systemModalShowsCloseBox(true)
-
-        if let item = makeItem(model: model) {
-            if !DFRBridge.shared.addSystemTrayItem(item) {
-                Log.touchbar.error("addSystemTrayItem failed")
+        // Registration goes through Objective-C: the identical call from Swift
+        // yields an item that paints but never receives touches on macOS 26
+        // (ADR-030). The view is still built in Swift/SwiftUI.
+        let resolvedWidth = BarLayout.compact.width
+        let host = NSHostingView(
+            rootView: PetBarView(model: model, layout: .compact, width: resolvedWidth)
+        )
+        host.frame = NSRect(x: 0, y: 0, width: resolvedWidth, height: 30)
+        NBTouchBarTray.attach(
+            host,
+            identifier: identifier.rawValue,
+            width: resolvedWidth,
+            height: 30
+        ) { [weak self] point in
+            MainActor.assumeIsolated {
+                self?.model?.barTapped(atX: point.x, width: resolvedWidth)
             }
-            _ = DFRBridge.shared.setControlStripPresence(identifier: identifier.rawValue, visible: true)
         }
 
-        NSApplication.shared.touchBar = bar
-        Log.touchbar.info("Control Strip presence activated (tray item + app touchBar)")
+        // Do NOT also set NSApplication.shared.touchBar here: that registers a
+        // second bar which competes with the tray item and stops it receiving
+        // input. The tray item alone is enough. See ADR-030.
+        Log.touchbar.info("Control Strip presence activated (objc tray shim)")
     }
 
     public func deactivate() {

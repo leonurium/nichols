@@ -491,3 +491,37 @@ Consequences that made this worth doing:
 ### Idle liveliness
 
 The pet was too static. Added a one-cell bob on each breath and a sideways fidget twice a minute, both derived from the clock so they need no state. Frame cost is unchanged (still gated by `AnimatedPet.shouldAnimate`, ADR-026).
+
+---
+
+## ADR-030 — Touch Bar input requires an `NSButton` from the class factory
+
+**The bug.** The pet was visible on the Touch Bar for days and ignored every tap. Fixing the item width (ADR-028) did not help. Two further days of investigation produced this table, measured on `MacBookPro17,1` / macOS 26.2, each as the tray item's view:
+
+| Item view | Taps received |
+| --- | --- |
+| `[NSButton buttonWithTitle:target:action:]`, then assign `target`/`action` | **158** |
+| `[[NSButton alloc] initWithFrame:]` with overridden `mouseDown` | 0 |
+| Raw `NSView` with a layer | 0 |
+| `NSHostingView` | 0 |
+| `NSButton` subclass overriding `hitTest:` | 0 |
+
+The private API was never broken and the item was always added correctly (`addSystemTrayItem` returned true every time). **Only a plain, factory-created `NSButton` with a target/action receives Touch Bar input.** Subclassing it — even to add `acceptsFirstMouse` — breaks it.
+
+**Fix.** `Sources/NicholsTray` (an ObjC target, because SwiftPM cannot mix languages) builds the item's view as:
+
+```objc
+NSButton *button = [NSButton buttonWithTitle:@"" target:nil action:nil];
+button.target = target;
+button.action = @selector(clicked:);
+[button addSubview:swiftUIView];   // display only
+item.view = button;
+```
+
+The SwiftUI content is added as a subview and never handles input; the button owns it, and its action calls back into Swift with the tap.
+
+**Verified end to end.** 208 real taps recorded in the app, and happiness went from **0 to 100** as a result. The pet now feeds, cleans, and wakes from the bar.
+
+**Why this took so long, and what I'd do differently.** I tested hypotheses in the wrong order: sizing, signing, Swift-vs-ObjC, retention, hit-testing, competing registration — all while the deciding variable was *how the button was constructed*. The experiment that finally worked was a minimal standalone harness, compiled from the app's own shim source, with a working reference beside it. Building that harness first would have found this in an hour. Recorded so the next private-API issue starts there.
+
+**Also learned.** Multiple apps registering tray items interfere with each other; the strip kept stale items from earlier test builds and had to be cleared by killing every test process before a measurement was trustworthy.

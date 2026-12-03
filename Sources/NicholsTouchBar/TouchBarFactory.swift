@@ -56,6 +56,9 @@ public protocol AppModelProtocol: AnyObject {
     var isSleeping: Bool { get }
     var poopCount: Int { get }
 
+    /// A tap on the bar, in view coordinates. Routed to the pet or the action
+    /// button depending on where it landed.
+    func barTapped(atX x: CGFloat, width: CGFloat)
     func tapPet()
     func feed()
     func play()

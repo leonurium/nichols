@@ -22,6 +22,7 @@ final class PreviewModel: AppModelProtocol {
     var isSleeping = false
     var poopCount = 0
 
+    func barTapped(atX x: CGFloat, width: CGFloat) {}
     func tapPet() {}
     func feed() {}
     func play() {}

@@ -67,10 +67,21 @@ let package = Package(
         .target(
             name: "NicholsTouchBar",
             dependencies: [
-                "NicholsKernel", "NicholsPet",
+                "NicholsKernel", "NicholsPet", "NicholsTray",
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture")
             ],
             path: "Sources/NicholsTouchBar"
+        ),
+        // ObjC-only: the Control Strip registration works from Objective-C but not
+        // from Swift on macOS 26 (ADR-030). Kept in its own target because SwiftPM
+        // cannot mix languages in one target.
+        .target(
+            name: "NicholsTray",
+            path: "Sources/NicholsTray",
+            publicHeadersPath: "include",
+            linkerSettings: [
+                .unsafeFlags(["-F/System/Library/PrivateFrameworks", "-framework", "DFRFoundation"])
+            ]
         ),
         .target(
             name: "NicholsAppFeature",

@@ -265,6 +265,27 @@ final class AppModel: ObservableObject, AppModelProtocol {
 
     // MARK: - Intents (protocol)
 
+    /// Routes a tap on the compact bar. Left ~140pt is the pet; the rest is the
+    /// single action button. Mirrors `PetBarView`'s layout.
+    func barTapped(atX x: CGFloat, width: CGFloat) {
+        let petZone: CGFloat = 140
+        if x <= petZone {
+            tapPet()
+        } else {
+            performCompactAction()
+        }
+    }
+
+    /// The single action shown in compact mode: clean if dirty, feed if hungry,
+    /// wake if asleep, otherwise a pat.
+    private func performCompactAction() {
+        if state.isSleeping { toggleSleep(); return }
+        if poopCount > 0 { clean(); return }
+        if mood == .hungry { feed(); return }
+        if mood == .sleepy { toggleSleep(); return }
+        tapPet()
+    }
+
     func tapPet() {
         if state.isSleeping {
             apply(.wake)
