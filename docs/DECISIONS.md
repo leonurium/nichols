@@ -806,3 +806,98 @@ Bar does not reliably deliver `touchesMoved` while a finger is held still.
 **Lesson.** Removing an input surface removes every action that lived on it. The
 check is not "does this action still exist in the model" but "is there a gesture that
 reaches it".
+
+---
+
+## ADR-042 — Sleep feedback: slower stats hid the recovery, and the pose never changed
+
+Three separate defects behind "sleeping does nothing".
+
+**Energy was recovering, but imperceptibly.** At 18/hour a sleeping pet gains
+0.3/minute. With a 60-second heartbeat the displayed value moved once every ~3
+minutes, and a full refill took 5.6 hours. Raised to 60/hour (about a point a minute,
+under two hours to refill) and the heartbeat now ticks every 10 s while asleep. Both
+numbers are judgement calls, recorded here so they are not mistaken for constants of
+nature.
+
+**The sleeping pet did not look asleep.** `showSleepGlyphs` was set by the pose
+resolver and never read by the renderer — dead state. The renderer now:
+- squashes the sprite to 0.62× vertically and sinks it to the ground line, so the
+  silhouette is lying down rather than standing with closed eyes;
+- uses a matching row step (`cell * lyingScaleY`). The first attempt scaled each
+  cell but kept the standing row step, so rows overlapped into an unreadable mush;
+- draws three "Z"s to the **right** of the pet. Above it was impossible: a 30 pt
+  canvas clips anything drawn outside its bounds, which is why earlier attempts
+  produced one clipped glyph or nothing at all. The marks are dark blue-grey, not
+  white — white on a midday sky was invisible.
+
+**Poop existed but could not be seen or tapped.** Three glyphs were drawn at the far
+right in brown-on-brown over the treeline, and the hit test used positions derived
+from the old renderer. Poop now sits on open grass at fixed anchors (0.72, 0.64,
+0.56), uses the same anchors for hit-testing, and has a lighter cap plus a dark
+outline so it reads against grass and trees alike.
+
+**Tests encoded an impossible expectation.** Three suites asserted
+`energy = before + 60`, which now exceeds the 0–100 clamp. The old rate simply never
+saturated within an hour, so the tests never had to think about the ceiling. Updated
+to `min(100, …)`, which is the behaviour the domain actually guarantees.
+
+---
+
+## ADR-043 — Extracting the scene rules into a tested capability
+
+`AppModel` had grown to ~715 lines and owned the tap-resolution rules — poop
+hit-testing, pet proximity, sleep-vs-pet — inside the AppKit adapter. That is exactly
+the drift ADR-014 was written to prevent, and it had already produced three bugs that
+a test would have caught: poop not hittable, poop competing with the pet, taps
+outside the bar unclamped.
+
+**Extracted** into `NicholsScene`, following the existing capability pattern:
+
+- `SceneLogic.resolveTap(at:scene:poopCount:isSleeping:) -> TapIntent` — a pure
+  function returning what a tap means. No mutation, no AppKit.
+- `Scene` — a `@Reducer` over the shared `PetState`, composed like the others. It
+  intentionally mutates nothing, because the scene lives in `PlaySession`
+  (presentational) rather than in `PetState`.
+
+**Narrow on purpose.** Only the rules moved; `AppModel` keeps the timers, the
+`PlaySession` mutation and the view-facing surface. A wider refactor would have
+touched working animation code for no gain. `AppModel` is still ~720 lines, which is
+larger than ideal — this change removes the *untested logic*, not all the wiring.
+
+**Result:** 124 tests (7 new), 0 warnings, no behaviour change. The priority rule
+that caused the reported bug is now pinned by
+`testPoopWinsOverPetWhenBothAreNear`.
+
+---
+
+## ADR-044 — Sleep ignores food, visible Zzz, idle wandering, leg stride
+
+**A sleeping pet walked and ate.** `canvasTapped` had no sleep check on the
+`dropFood` branch, and `advanceScene` never re-checked sleep once the loop started.
+So dropping food put a pellet down, the pet walked to it, and the eat step fired
+`feed` — all while asleep. Fixed in both places: `SceneLogic.resolveTap` now returns
+`.ignore` for open-space taps while sleeping, and the walk loop breaks if the pet
+falls asleep mid-walk. Cleaning still works while asleep, which is deliberate.
+
+**Zzz existed but could not be seen.** It was drawn in dark blue-grey at roughly one
+cell tall — present in the render, invisible on screen. Three attempts were needed
+because two constraints only became obvious from looking at output:
+
+1. A 30 pt canvas **clips** anything drawn above it, so marks above the pet vanished.
+2. White on a midday sky was invisible; dark blue merged with the pet.
+
+Current version draws three glyphs at 2.4–4.4 cells, bright blue with a dark edge
+outline (two passes), to the right of the pet and inside the frame.
+
+**Idle wandering.** With no food and no other activity, the pet picks a random spot
+and walks there. Frequency is personality-driven via
+`Balance.wanderInterval(personality:)` — Hyper every 12 s, Lazy every 34 s — so the
+character reads differently without any extra state. It uses the same scene step
+loop as food-walking, so a sleeping or eating pet is never interrupted.
+
+**Leg stride.** The renderer offsets the bottom ~22 % of the sprite (the legs)
+horizontally by ±0.35 cells, alternating per side, driven by `legPhase`. The phase
+only advances while the pet is actually travelling (`swayCells != 0`), so the legs do
+not wave while it stands still. At 30 pt tall this reads as a small shuffling step
+rather than articulated legs — honest limitation of the size, not of the approach.

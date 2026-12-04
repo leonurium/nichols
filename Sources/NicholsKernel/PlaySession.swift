@@ -85,14 +85,11 @@ public struct PlaySession: Equatable, Sendable {
     /// same positions or taps land where nothing is drawn.
     public static func poopPositions(count: Int) -> [Double] {
         let slots = min(max(count, 0), 3)
-        let barWidth = 1085.0
-        let glyph = 30.0
-        var out: [Double] = []
-        for index in 0..<slots {
-            let offsetPoints = 0.7 * glyph + Double(index) * 0.5 * glyph
-            out.append(1.0 - offsetPoints / barWidth)
-        }
-        return out
+        // Kept away from the right edge: the treeline is drawn there, and brown
+        // glyphs on brown trees were invisible. These sit on open grass, spread
+        // leftward from 0.72.
+        let anchors: [Double] = [0.72, 0.64, 0.56]
+        return Array(anchors.prefix(slots))
     }
 
     public mutating func settle() {

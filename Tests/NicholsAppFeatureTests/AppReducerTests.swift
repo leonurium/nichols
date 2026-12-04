@@ -47,7 +47,7 @@ final class AppReducerTests: XCTestCase {
             $0.pet.satiety = Balance.startSatiety - Balance.satietyPerHour * Balance.sleepDecayFactor
             $0.pet.hygiene = Balance.startHygiene - Balance.hygienePerHour * Balance.sleepDecayFactor
             $0.pet.happiness = Balance.startHappiness - Balance.happinessPerHour * Balance.sleepDecayFactor
-            $0.pet.energy = energyBefore + Balance.energyRecoveryPerHour
+            $0.pet.energy = min(100, energyBefore + Balance.energyRecoveryPerHour)
             $0.pet.derivedTick = oneHour
         }
     }

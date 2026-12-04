@@ -16,6 +16,14 @@ let package = Package(
     targets: [
         .target(name: "NicholsKernel", path: "Sources/NicholsKernel"),
         .target(
+            name: "NicholsScene",
+            dependencies: [
+                "NicholsKernel",
+                .product(name: "ComposableArchitecture", package: "swift-composable-architecture")
+            ],
+            path: "Sources/NicholsScene"
+        ),
+        .target(
             name: "NicholsNeeds",
             dependencies: [
                 "NicholsKernel",
@@ -94,7 +102,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "Nichols",
-            dependencies: ["NicholsKernel", "NicholsAI", "NicholsPet", "NicholsTouchBar", "NicholsAppFeature"],
+            dependencies: ["NicholsKernel", "NicholsAI", "NicholsPet", "NicholsTouchBar", "NicholsAppFeature", "NicholsScene"],
             path: "Sources/Nichols"
         ),
         .executableTarget(
@@ -161,6 +169,11 @@ let package = Package(
             name: "NicholsPetTests",
             dependencies: ["NicholsPet", "NicholsKernel"],
             path: "Tests/NicholsPetTests"
+        ),
+        .testTarget(
+            name: "NicholsSceneTests",
+            dependencies: ["NicholsScene", "NicholsKernel"],
+            path: "Tests/NicholsSceneTests"
         ),
         .testTarget(
             name: "NicholsCatalogTests",

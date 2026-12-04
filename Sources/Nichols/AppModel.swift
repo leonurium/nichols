@@ -5,6 +5,7 @@ import NicholsKernel
 import NicholsAI
 import ComposableArchitecture
 import NicholsAppFeature
+import NicholsScene
 import NicholsPet
 import NicholsTouchBar
 
@@ -200,11 +201,7 @@ final class AppModel: ObservableObject, AppModelProtocol {
 
         presence?.activate(model: self)
 
-        heartbeat?.invalidate()
-        heartbeat = Timer.scheduledTimer(withTimeInterval: Balance.heartbeatInterval, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.tick() }
-        }
-        RunLoop.main.add(heartbeat!, forMode: .common)
+        scheduleHeartbeat()
 
         Task { await refreshBrainStatus() }
 
@@ -231,10 +228,25 @@ final class AppModel: ObservableObject, AppModelProtocol {
 
     // MARK: - Simulation
 
+    /// Ticks every minute normally, and every 10 s while the pet is asleep so the
+    /// energy gain is actually visible. A 60 s beat at 60/h shows one point a
+    /// minute, which still looks static; 10 s makes it move.
+    private func scheduleHeartbeat() {
+        heartbeat?.invalidate()
+        let interval = state.isSleeping ? 10.0 : Balance.heartbeatInterval
+        heartbeat = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.tick() }
+        }
+        heartbeat.map { RunLoop.main.add($0, forMode: .common) }
+    }
+
     private func tick() {
+        let wasSleeping = state.isSleeping
         _ = dispatch(.advance(to: timeSource.now()))
         refreshPose()
         save()
+        // Switching in or out of sleep changes the beat rate.
+        if wasSleeping != state.isSleeping { scheduleHeartbeat() }
     }
 
     private func refreshPose() {
@@ -299,40 +311,34 @@ final class AppModel: ObservableObject, AppModelProtocol {
     /// A tap on the canvas. What it does depends on what is under the finger:
     /// the poop, the pet, or empty space.
     func canvasTapped(atFraction x: Double) {
-        // Poop is drawn at specific positions at the right end. Hit-test those
-        // exact spots, nearest first, and require a close match — a fixed 0.82
-        // threshold meant taps either missed the glyph or were claimed while the
-        // pet was also nearby.
-        if poopCount > 0 {
-            let spots = PlaySession.poopPositions(count: poopCount)
-            let nearest = spots.min { abs($0 - x) < abs($1 - x) } ?? 0
-            if abs(nearest - x) < 0.022 {
-                clean()
-                objectWillChange.send()
-                return
-            }
-        }
-
-        // Near the pet: pet it, with a visible jump. Tap while asleep wakes it.
-        if abs(x - scene.petX) < 0.12 {
-            if state.isSleeping {
-                toggleSleep()
-                scene.startReaction()
-                decayReaction()
-                return
-            }
+        let intent = SceneLogic.resolveTap(
+            at: x,
+            scene: scene,
+            poopCount: poopCount,
+            isSleeping: state.isSleeping
+        )
+        switch intent {
+        case .cleanPoop:
+            clean()
+            objectWillChange.send()
+        case .pet:
             draggingPet = true
             tapPet()
             scene.startReaction()
             decayReaction()
-            return
+        case .wake:
+            toggleSleep()
+            scene.startReaction()
+            decayReaction()
+        case .dropFood(let spot):
+            guard !state.isSleeping else { break }
+            draggingPet = false
+            scene.dropFood(at: spot)
+            objectWillChange.send()
+            advanceScene()
+        case .ignore:
+            break
         }
-
-        // Anywhere else: drop food there and let the pet walk to it.
-        draggingPet = false
-        scene.dropFood(at: x)
-        objectWillChange.send()
-        advanceScene()
     }
 
     /// Dragging moves the pet directly, which is how you play with it.
@@ -403,6 +409,31 @@ final class AppModel: ObservableObject, AppModelProtocol {
         }
     }
 
+    private var wanderTimer: Timer?
+
+    /// Idle wandering: with no food and nothing else to do, the pet picks a random
+    /// spot and walks there slowly. Pace and frequency follow personality, so a
+    /// Hyper pet roams more than a Lazy one.
+    func startWandering() {
+        wanderTimer?.invalidate()
+        let period = Balance.wanderInterval(personality: state.personality)
+        let timer = Timer.scheduledTimer(withTimeInterval: period, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.wanderOnce() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        wanderTimer = timer
+    }
+
+    private func wanderOnce() {
+        guard !state.isSleeping, scene.food.isEmpty, scene.targetX == nil else { return }
+        let target = Double.random(in: 0.12...0.88)
+        // Ignore targets that are essentially where the pet already stands.
+        guard abs(target - scene.petX) > 0.06 else { return }
+        scene.targetX = target
+        scene.activity = .walkingToFood
+        advanceScene()
+    }
+
     /// Steps the scene so the pet visibly walks to food instead of teleporting.
     private func advanceScene() {
         Task { @MainActor in
@@ -410,6 +441,8 @@ final class AppModel: ObservableObject, AppModelProtocol {
             while guardCount < 60 {
                 guardCount += 1
                 try? await Task.sleep(nanoseconds: 100_000_000)
+                // Stop walking if the pet falls asleep mid-walk.
+                guard !state.isSleeping else { break }
                 let arrived = scene.step(delta: 0.05)
                 if arrived, let item = scene.reachableFood {
                     scene.eat(item)

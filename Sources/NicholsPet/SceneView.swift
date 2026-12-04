@@ -57,10 +57,14 @@ public struct SceneView: View {
                         .offset(x: CGFloat(item.x) * w - h * 0.225, y: 0)
                 }
 
-                ForEach(0..<min(poopCount, 3), id: \.self) { index in
+                ForEach(Array(PlaySession.poopPositions(count: poopCount).enumerated()),
+                        id: \.offset) { pair in
                     PoopGlyph()
-                        .frame(width: h * 0.45, height: h * 0.45)
-                        .offset(x: w - h * 0.7 - CGFloat(index) * h * 0.5, y: 0)
+                        .frame(width: h * 0.55, height: h * 0.55)
+                        // Sits on the grass, above the ground strip, so it is not
+                        // lost against the brown treeline.
+                        .offset(x: CGFloat(pair.element) * w - h * 0.275,
+                                y: h * 0.10)
                 }
             }
             .frame(width: w, height: h, alignment: .leading)
@@ -181,15 +185,20 @@ struct PoopGlyph: View {
         Canvas { ctx, size in
             let c = size.width / 5
             // Three stacked tiers with a tapered top read as a poop silhouette.
-            let cells: [(Int, Int)] = [
-                (2,0),
-                (1,1),(2,1),(3,1),
-                (1,2),(2,2),(3,2),(4,2),
-                (0,3),(1,3),(2,3),(3,3),(4,3),(5,3)
+            // Drawn in a warm dark brown with a lighter cap so it stays legible on
+            // both grass and trees — it was previously invisible against them.
+            let body = Color(red: 0.36, green: 0.22, blue: 0.12)
+            let shade = Color(red: 0.24, green: 0.14, blue: 0.07)
+            let cap = Color(red: 0.55, green: 0.36, blue: 0.20)
+            let cells: [(Int, Int, Color)] = [
+                (2,0,cap),
+                (1,1,cap),(2,1,cap),(3,1,cap),
+                (1,2,body),(2,2,body),(3,2,body),(4,2,body),
+                (0,3,shade),(1,3,body),(2,3,body),(3,3,body),(4,3,body),(5,3,shade)
             ]
-            for (x, y) in cells {
+            for (x, y, color) in cells {
                 ctx.fill(Path(CGRect(x: CGFloat(x)*c, y: CGFloat(y)*c, width: c, height: c)),
-                         with: .color(Color(red: 0.42, green: 0.28, blue: 0.16)))
+                         with: .color(color))
             }
         }
     }

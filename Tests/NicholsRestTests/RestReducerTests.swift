@@ -66,7 +66,7 @@ final class RestReducerTests: XCTestCase {
             $0.satiety = Balance.startSatiety - Balance.satietyPerHour * Balance.sleepDecayFactor
             $0.hygiene = Balance.startHygiene - Balance.hygienePerHour * Balance.sleepDecayFactor
             $0.happiness = Balance.startHappiness - Balance.happinessPerHour * Balance.sleepDecayFactor
-            $0.energy = energyBefore + Balance.energyRecoveryPerHour
+            $0.energy = min(100, energyBefore + Balance.energyRecoveryPerHour)
             $0.derivedTick = oneHourLater
         }
     }

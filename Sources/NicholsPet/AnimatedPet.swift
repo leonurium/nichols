@@ -94,6 +94,13 @@ public struct AnimatedPet: View {
             p.swayCells = fidget < 0.25 ? -1 : 1
         }
 
+        // Legs swing while walking, in step with the body bob. `swayCells` is
+        // non-zero when the pet is actually travelling, so the legs do not wave
+        // while it stands still.
+        if p.swayCells != 0 {
+            p.legPhase = (sin(t / (0.32 * tempo) * 2 * .pi) > 0) ? 1 : -1
+        }
+
         // Tail sway.
         let tailPhase = (t / (0.8 * tempo)) * 2 * .pi
         p.tailAngle += Double(sin(tailPhase)) * 0.18
