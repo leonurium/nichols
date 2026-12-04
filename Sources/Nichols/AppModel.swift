@@ -344,6 +344,16 @@ final class AppModel: ObservableObject, AppModelProtocol {
         objectWillChange.send()
     }
 
+    /// A press held on the pet toggles sleep, so energy can actually recover.
+    /// Tapping wakes it; holding puts it to bed. There was previously no way to
+    /// make it sleep, which left energy stuck at 0.
+    func canvasLongPressed(atFraction x: Double) {
+        guard abs(x - scene.petX) < 0.15 else { return }
+        toggleSleep()
+        scene.startReaction()
+        decayReaction()
+    }
+
     /// Releasing a dragged pet counts as play: it gets a real hop and a burst of
     /// happiness, rather than dropping back to idle.
     func canvasTouchEnded(atFraction x: Double) {
@@ -371,6 +381,13 @@ final class AppModel: ObservableObject, AppModelProtocol {
 
     func canvasTouchCancelled() {
         draggingPet = false
+    }
+
+    /// Called when the tray paw toggles the bar, so the popover switch stays in
+    /// sync with the Control Strip button.
+    func touchBarPetToggledFromTray(enabled: Bool) {
+        touchBarPetEnabled = enabled
+        objectWillChange.send()
     }
 
     /// Named actions, kept for the app-owned bar and the popover.

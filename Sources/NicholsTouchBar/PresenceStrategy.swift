@@ -73,6 +73,7 @@ public final class ControlStripPresence: NSObject, TouchBarPresenceStrategy, NST
     private let trayID = "\(Brand.bundleIdentifier).pet.tray"
     private let canvasID = NSTouchBarItem.Identifier("\(Brand.bundleIdentifier).pet.canvas")
 
+    private var trayButton: NSButton?
     private var bar: NSTouchBar?
     private weak var model: AppModelProtocol?
     private var timers: [Timer] = []
@@ -90,9 +91,16 @@ public final class ControlStripPresence: NSObject, TouchBarPresenceStrategy, NST
         bar.principalItemIdentifier = canvasID
         self.bar = bar
 
-        // Control Strip anchor, so the pet can be brought back if displaced.
+        // Control Strip anchor. Doubles as the on/off switch for the pet bar: a
+        // filled paw means the bar is showing, an outline paw means it is hidden.
+        // A tray button is the one control always reachable beside brightness and
+        // sound, so it is the natural place for this.
         let trayItem = NSCustomTouchBarItem(identifier: NSTouchBarItem.Identifier(trayID))
-        trayItem.view = NSButton(title: "🐾", target: self, action: #selector(showBar))
+        trayButton = NSButton(title: "🐾", target: self, action: #selector(toggleFromTray))
+        if let button = trayButton {
+            setTrayIcon(on: true)
+            trayItem.view = button
+        }
         NBTouchBarTray.installItem(trayItem, identifier: trayID)
 
         observeSystemEvents()
@@ -110,6 +118,30 @@ public final class ControlStripPresence: NSObject, TouchBarPresenceStrategy, NST
         Log.touchbar.info("Control Strip presence activated (modal canvas)")
     }
 
+    /// Filled paw = pet shown, outline paw = hidden. Keeps the Control Strip button
+    /// honest about the current state instead of being a one-way "show" button.
+    private func setTrayIcon(on: Bool) {
+        let name = on ? "pawprint.fill" : "pawprint"
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: "Ultimate Bar")
+        image?.isTemplate = true
+        trayButton?.image = image
+        trayButton?.title = image == nil ? (on ? "🐾" : "○") : ""
+        trayButton?.imagePosition = .imageOnly
+    }
+
+    /// Tapping the paw toggles the pet bar, so users never have to open the popover.
+    @objc private func toggleFromTray() {
+        let nowEnabled = !TouchBarPetPreference.enabled
+        TouchBarPetPreference.enabled = nowEnabled
+        model?.touchBarPetToggledFromTray(enabled: nowEnabled)
+        setTrayIcon(on: nowEnabled)
+        if nowEnabled {
+            showBar()
+        } else if let bar {
+            NBTouchBarTray.dismiss(bar)
+        }
+    }
+
     @objc private func showBar() {
         guard let bar else { return }
         NBTouchBarTray.setCloseBoxVisible(false)
@@ -117,6 +149,9 @@ public final class ControlStripPresence: NSObject, TouchBarPresenceStrategy, NST
     }
 
     private func rePresentIfNeeded() {
+        // Respect the preference: without this the timer re-presented the bar
+        // seconds after the tray paw hid it, so the toggle appeared to do nothing.
+        guard TouchBarPetPreference.enabled else { return }
         guard let bar, !bar.isVisible else { return }
         showBar()
     }

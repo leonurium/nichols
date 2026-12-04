@@ -730,3 +730,79 @@ Fixed by constructing `presence` unconditionally and only *activating* it when o
 Checking for existence is not checking for effect. The reliable check is the observable outcome: does the bar appear, does the icon show pixels, does clicking change state.
 
 **Preference state.** Testing wrote `touchbar.petEnabled = true` into the real user defaults twice, and cfprefsd kept serving the cached value after deletion while the app was running. Deletion must happen with the app quit, then the app relaunched.
+
+---
+
+## ADR-039 — The tray paw toggles the bar; the scene sits on a time-of-day hillside
+
+**Tray paw as a toggle.** The Control Strip paw fixture had become a one-way "show"
+button once the popover grew a toggle. It is now a real switch, and the icon states
+the current state: `pawprint.fill` when the pet bar is showing, `pawprint` when it is
+hidden. This matters because the Control Strip is the only control always reachable
+beside brightness and sound — using it as the switch means the bar can be dismissed
+without opening the popover.
+
+Both symbols were verified to exist before use; the previous `touchbar` symbol did
+not, which is how a button ended up invisible (ADR-038).
+
+**Background.** The scene now draws a hillside: sky gradient, two ridge silhouettes
+offset from each other, a ground strip, a conifer treeline, and low bushes. Colours
+come from `SkyPalette`, which interpolates through key frames across the day —
+night (with stars), dawn, morning, midday, afternoon, dusk, night.
+
+Design constraints that shaped it:
+
+- The bar is **30 pt tall**, so a "mountain" is really a silhouette band. Two ridges
+  at different heights give depth without clutter.
+- Conifers need **wide crowns** at this height; the first attempt used tall thin
+  triangles and they read as spikes. Crown width is now 0.92–1.15× the tree height.
+- Colours interpolate continuously rather than snapping at hours, so light shifts the
+  way it does outside. `SkyPaletteTests` asserts night is darker than midday, the
+  `isNight` flag only holds at night, every value stays in 0–1 across all 24 hours,
+  adjacent minutes cannot jump by more than 0.08, and hours wrap correctly.
+- The palette refreshes on a 5-minute timer, which is far finer than it visibly
+  changes and costs nothing.
+
+**Verified visually** by rendering one strip per hour (02:00, 06:30, 09:00, 12:00,
+16:00, 18:30, 21:00) and inspecting the result: stars and dark blue at night, pink
+dawn, bright blue day, warm afternoon, orange dusk.
+
+---
+
+## ADR-040 — The tray toggle needed the watchdog to respect the preference
+
+**Symptom.** Tapping the tray paw flipped its icon (filled ⇄ outline) but the bar
+stayed on screen. The menu-bar toggle worked.
+
+**Cause.** Two code paths owned the same decision. `toggleFromTray` set the
+preference and dismissed the bar, but a 5-second watchdog (`rePresentIfNeeded`)
+re-presented it whenever `bar.isVisible` was false, without consulting the
+preference. So the bar came back within one timer tick, which looked like the toggle
+doing nothing. The menu-bar path worked because it went through
+`setTouchBarPetEnabled`, whose `deactivate()` invalidates the strategy — a different
+route to the same state, which is exactly why the two disagreed.
+
+**Fix.** The watchdog now returns early when the preference is off. One owner of the
+decision, checked by every path that can present.
+
+**Lesson.** Two paths mutating the same state will diverge. This one was invisible
+in code review because each path was individually correct.
+
+---
+
+## ADR-041 — Sleep was unreachable after the action buttons were removed
+
+**Symptom.** Energy stayed at 0 and the pet could not be put to sleep.
+
+**Cause.** Sleep was only reachable from the old action-button row. When that row
+was removed in favour of direct touch, tapping the pet was wired to *wake* it, and no
+input was left that would put it to sleep. Since energy only recovers while asleep,
+the stat was permanently pinned at 0.
+
+**Fix.** A press held on the pet for 0.6 s toggles sleep. Quick tap still pets (or
+wakes); drag still plays. `touchesEnded` also checks the duration, because the Touch
+Bar does not reliably deliver `touchesMoved` while a finger is held still.
+
+**Lesson.** Removing an input surface removes every action that lived on it. The
+check is not "does this action still exist in the model" but "is there a gesture that
+reaches it".

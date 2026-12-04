@@ -16,6 +16,14 @@ public struct CanvasSceneView: View {
         self._observer = StateObject(wrappedValue: ModelObserver(model: model))
     }
 
+    /// Local hour as a fractional value, used to pick the sky palette.
+    static func currentHour(now: Date = Date(), calendar: Calendar = .current) -> Double {
+        let parts = calendar.dateComponents([.hour, .minute], from: now)
+        let hour = Double(parts.hour ?? 12)
+        let minute = Double(parts.minute ?? 0)
+        return hour + minute / 60.0
+    }
+
     public var body: some View {
         ZStack(alignment: .leading) {
             Color(red: 0.04, green: 0.04, blue: 0.05)
@@ -27,7 +35,8 @@ public struct CanvasSceneView: View {
                 scene: model.scene,
                 poopCount: model.poopCount,
                 reduceMotion: model.reduceMotion,
-                mouthCurve: model.mouthCurve
+                mouthCurve: model.mouthCurve,
+                sky: SkyPalette.at(hour: Self.currentHour())
             )
 
             if let text = model.bubbleText, !text.isEmpty {

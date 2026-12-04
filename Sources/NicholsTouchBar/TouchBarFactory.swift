@@ -74,8 +74,13 @@ public protocol AppModelProtocol: AnyObject {
     /// positional: tap the pet, tap empty space to drop food, drag, tap poop.
     func canvasTapped(atFraction x: Double)
     func canvasDragged(toFraction x: Double, velocity: Double)
+    /// A press held on the pet: toggles sleep.
+    func canvasLongPressed(atFraction x: Double)
     func canvasTouchEnded(atFraction x: Double)
     func canvasTouchCancelled()
+
+    /// The Control Strip paw was tapped, so the popover's toggle must update.
+    func touchBarPetToggledFromTray(enabled: Bool)
 
     /// A named action from the bar's buttons: "pet", "feed", "play", "clean",
     /// "sleep", "talk", "dropfood", "eatpoop".

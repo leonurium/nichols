@@ -26,8 +26,10 @@ final class PreviewModel: AppModelProtocol {
     func barActionTapped(_ action: String) {}
     func canvasTapped(atFraction x: Double) {}
     func canvasDragged(toFraction x: Double, velocity: Double) {}
+    func canvasLongPressed(atFraction x: Double) {}
     func canvasTouchEnded(atFraction x: Double) {}
     func canvasTouchCancelled() {}
+    func touchBarPetToggledFromTray(enabled: Bool) {}
     func barTapped(atX x: CGFloat, width: CGFloat) {}
     func tapPet() {}
     func feed() {}

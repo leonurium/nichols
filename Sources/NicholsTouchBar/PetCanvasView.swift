@@ -18,6 +18,12 @@ public final class PetCanvasView: NSView {
     private var touchIdentity: (any NSCopying & NSObjectProtocol)?
     private var lastTouchX: CGFloat = 0
     private var lastTouchTime: TimeInterval = 0
+    /// Detects a long press on the pet, which toggles sleep.
+    private var pressStart: TimeInterval = 0
+    private var pressStartX: CGFloat = 0
+    private var longPressFired = false
+
+    private var skyTimer: Timer?
 
     public init(model: AppModelProtocol) {
         self.model = model
@@ -32,6 +38,21 @@ public final class PetCanvasView: NSView {
         host.autoresizingMask = [.width, .height]
         addSubview(host)
         hosting = host
+
+        // The sky follows the clock, so refresh it occasionally. Five minutes is
+        // far finer than the palette actually changes and costs nothing.
+        let timer = Timer(timeInterval: 300, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshSky() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        skyTimer = timer
+    }
+
+    deinit { skyTimer?.invalidate() }
+
+    private func refreshSky() {
+        guard let model else { return }
+        hosting?.rootView = CanvasSceneView(model: model)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -51,11 +72,22 @@ public final class PetCanvasView: NSView {
         touchIdentity = touch.identity
         lastTouchX = touch.location(in: self).x
         lastTouchTime = ProcessInfo.processInfo.systemUptime
+        pressStart = lastTouchTime
+        pressStartX = lastTouchX
+        longPressFired = false
         model?.canvasTapped(atFraction: fraction(lastTouchX))
     }
 
     public override func touchesMoved(with event: NSEvent) {
         guard let id = touchIdentity else { return }
+
+        // Held still on the pet for long enough: treat it as a sleep/wake request.
+        if !longPressFired,
+           ProcessInfo.processInfo.systemUptime - pressStart > 0.6,
+           abs(lastTouchX - pressStartX) < 8 {
+            longPressFired = true
+            model?.canvasLongPressed(atFraction: fraction(pressStartX))
+        }
         for touch in event.touches(matching: .moved, in: self) where touch.identity.isEqual(id) {
             let x = touch.location(in: self).x
             let now = ProcessInfo.processInfo.systemUptime
@@ -68,6 +100,14 @@ public final class PetCanvasView: NSView {
     }
 
     public override func touchesEnded(with event: NSEvent) {
+        // A press that ended without moving and lasted past the threshold also
+        // counts: Touch Bar `touchesMoved` is not guaranteed while holding still.
+        if !longPressFired,
+           ProcessInfo.processInfo.systemUptime - pressStart > 0.6,
+           abs(lastTouchX - pressStartX) < 8 {
+            longPressFired = true
+            model?.canvasLongPressed(atFraction: fraction(pressStartX))
+        }
         guard let id = touchIdentity else { return }
         for touch in event.touches(matching: .ended, in: self) where touch.identity.isEqual(id) {
             model?.canvasTouchEnded(atFraction: fraction(touch.location(in: self).x))

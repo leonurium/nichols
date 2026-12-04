@@ -14,6 +14,9 @@ public struct SceneView: View {
     public let poopCount: Int
     public let reduceMotion: Bool
     public let mouthCurve: Double
+    /// Time-of-day palette for the hills. Passed in so the view stays pure; the
+    /// caller derives it from the clock.
+    public let sky: SkyPalette
 
     public init(
         species: Species,
@@ -22,7 +25,8 @@ public struct SceneView: View {
         scene: PlaySession,
         poopCount: Int,
         reduceMotion: Bool,
-        mouthCurve: Double
+        mouthCurve: Double,
+        sky: SkyPalette = SkyPalette.at(hour: 12)
     ) {
         self.species = species
         self.pose = pose
@@ -31,6 +35,7 @@ public struct SceneView: View {
         self.poopCount = poopCount
         self.reduceMotion = reduceMotion
         self.mouthCurve = mouthCurve
+        self.sky = sky
     }
 
     public var body: some View {
@@ -39,6 +44,7 @@ public struct SceneView: View {
             let h = proxy.size.height
 
             ZStack(alignment: .leading) {
+                HillsBackground(palette: sky)
                 // Facing direction follows the walk target, so the pet turns
                 // around instead of sliding backwards.
                 pet
