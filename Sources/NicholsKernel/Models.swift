@@ -2,22 +2,25 @@ import Foundation
 
 public enum Species: String, Codable, CaseIterable, Sendable, Identifiable {
     case cat
-    case dog
     case capybara
     case bear
-    case monkey
-    case rat
 
     public var id: String { rawValue }
+
+    /// Decoding must never fail on a species this build does not ship. A user whose
+    /// pet was a dog/monkey/rat (species removed in v0.0.1) would otherwise lose the
+    /// whole save file — stats, name, and age — because `PetState` decode throws.
+    /// Falling back keeps the pet and only changes its species.
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = Species(rawValue: raw) ?? .cat
+    }
 
     public var suggestedName: String {
         switch self {
         case .cat: return "Mochi"
-        case .dog: return "Biscuit"
         case .capybara: return "Chonk"
         case .bear: return "Biscuit"
-        case .monkey: return "Momo"
-        case .rat: return "Pip"
         }
     }
 }

@@ -6,11 +6,8 @@ public extension Species {
     var displayName: String {
         switch self {
         case .cat: return L(LocKey.speciesCat)
-        case .dog: return L(LocKey.speciesDog)
         case .capybara: return L(LocKey.speciesCapybara)
         case .bear: return L(LocKey.speciesBear)
-        case .monkey: return L(LocKey.speciesMonkey)
-        case .rat: return L(LocKey.speciesRat)
         }
     }
 }

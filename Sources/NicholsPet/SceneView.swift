@@ -51,6 +51,16 @@ public struct SceneView: View {
                     .frame(width: min(h * 1.2, 40), height: h)
                     .offset(x: petOffset(width: w))
 
+                if isSleepingPose {
+                    SleepMarks(reduceMotion: reduceMotion)
+                        .offset(x: petOffset(width: w) + min(h * 1.2, 40) - h * 0.15,
+                                y: -h * 0.18)
+                }
+
+                if scene.activity == .idle || isSleepingPose {
+                    EmptyView()
+                }
+
                 ForEach(scene.food) { item in
                     FoodGlyph(variant: abs(item.id.hashValue) % 4 + scene.food.count)
                         .frame(width: h * 0.45, height: h * 0.45)
@@ -70,6 +80,9 @@ public struct SceneView: View {
             .frame(width: w, height: h, alignment: .leading)
         }
     }
+
+    /// True when the pet is drawn asleep, so the Zzz overlay appears.
+    private var isSleepingPose: Bool { pose == .sleeping }
 
     /// Pet x in points, kept inside the bar and flipped when walking left.
     private func petOffset(width: CGFloat) -> CGFloat {
@@ -92,7 +105,8 @@ public struct SceneView: View {
             personality: personality,
             reduceMotion: reduceMotion,
             mouthCurveOverride: mouthCurve,
-            reactionCells: CGFloat(scene.reactionHop)
+            reactionCells: CGFloat(scene.reactionHop),
+            isTravelling: scene.targetX != nil
         )
         if isFacingLeft {
             base.scaleEffect(x: -1, y: 1)

@@ -1683,54 +1683,6 @@
         }
       }
     },
-    "species.dog": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dog"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Anjing"
-          }
-        }
-      }
-    },
-    "species.monkey": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Monkey"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Monyet"
-          }
-        }
-      }
-    },
-    "species.rat": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rat"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tikus"
-          }
-        }
-      }
-    },
     "tab.about": {
       "localizations": {
         "en": {

@@ -33,11 +33,8 @@ public extension Species {
     var pixelSprite: PixelSprite {
         switch self {
         case .cat: return PixelArt.cat
-        case .dog: return PixelArt.dog
         case .capybara: return PixelArt.capybara
         case .bear: return PixelArt.bear
-        case .monkey: return PixelArt.monkey
-        case .rat: return PixelArt.rat
         }
     }
 }
@@ -78,42 +75,6 @@ public enum PixelArt {
             ".............aaa.....aaa............",
             ".............aaa.....aaa............",
             ".............aaa.....aaa............",
-            "....................................",
-            "....................................",
-            "...................................."
-        ],
-        palette: palette
-    )
-
-    public static let dog = PixelSprite(
-        rows: [
-            "....................................",
-            "....................................",
-            "....................................",
-            "............aaaaaaaaaaaaa...........",
-            "...........aabbbbbbbbbbbaa..........",
-            "..........aabbbbbbbbbbbbbaa.........",
-            ".......aaaabbbbbbbbbbbbbbbaaaa......",
-            "......aaaabbbbbbbbbbbbbbbbbaaaa.....",
-            "......aaaabbbbkkhbbbbkkhbbbaaaa.....",
-            "......aaaabbbbbbbbbbbbbbbbbaaaa.....",
-            "......aaaabbbbbbbbbbbbbbbbbaaaa.....",
-            "......aaaaabbbbbhhhhhbbbbbaaaaa.....",
-            ".......aa.aabbbhhhkkhhbbbaa.aa......",
-            "...........aabbhhhhhhhbbaa..........",
-            "............aaaahhhhhaaaa...........",
-            "............aaaaaaaaaaaaa...........",
-            "...........aabbbbbbbbbbbaa....a.....",
-            "..........aabbbbbbbbbbbbbaa..a......",
-            "..........abbbbbbbbbbbbbbba.a.......",
-            "..........abbbbbbbbbbbbbbba.........",
-            "..........abbbbbbbbbbbbbbba.........",
-            "..........aabbbbbbbbbbbbbaa.........",
-            "...........aabbbbbbbbbbbaa..........",
-            "............aaaaaaaaaaaaa...........",
-            "............aaaa.....aaaa...........",
-            "............aaaa.....aaaa...........",
-            "............aaaa.....aaaa...........",
             "....................................",
             "....................................",
             "...................................."
@@ -193,75 +154,4 @@ public enum PixelArt {
         palette: palette
     )
 
-    public static let monkey = PixelSprite(
-        rows: [
-            "....................................",
-            "....................................",
-            "..............aaaaaaaaa.............",
-            ".............aabbbbbbbaa............",
-            "............aabbbbbbbbbaa...........",
-            "...........aabbbbbbbbbbbaa..........",
-            "........a.aabbbbbbbbbbbbbaa.a.......",
-            ".......aaaabbbbbbbbbbbbbbbaaaa......",
-            "......aaaaabbbkkhbbbbkkhbbaaaaa.....",
-            "......aaaaabbbbbhhhhhbbbbbaaaaa.....",
-            "......aaaaaabbbhhhhhhhbbbaaaaaa.....",
-            "......aaaaaaabhhhhhhhhhbaaaaaaa.....",
-            ".......aaa..ahhhhhkhhhhha..aaa......",
-            "........a....ahhhhhhhhha....a.......",
-            "..............ahhhhhhha.............",
-            "............aaaaaaaaaaaaa...a.......",
-            "...........aabbbbbbbbbbbaa...a......",
-            "..........aabbbbbbbbbbbbbaa...a.....",
-            "..........abbbbbbbbbbbbbbba...a.....",
-            "..........abbbbbbbbbbbbbbba..a......",
-            "..........abbbbbbbbbbbbbbba.a.......",
-            "..........aabbbbbbbbbbbbbaa.........",
-            "...........aabbbbbbbbbbbaa..........",
-            "............aaaaaaaaaaaaa...........",
-            "............aaaa.....aaaa...........",
-            "............aaaa.....aaaa...........",
-            "............aaaa.....aaaa...........",
-            "....................................",
-            "....................................",
-            "...................................."
-        ],
-        palette: palette
-    )
-
-    public static let rat = PixelSprite(
-        rows: [
-            "...........a.............a..........",
-            "..........aba...........aba.........",
-            ".........abbba.........abbba........",
-            "........abbbbba.......abbbbba.......",
-            "........abbbbba.......abbbbba.......",
-            ".........abbba.aaaaaaa.abbba........",
-            "..........aba.aabbbbbaa.aba.........",
-            "...........a.aabbbbbbbaa.a..........",
-            "............aabbbbbbbbbaa...........",
-            "...........aabbkkhbbbkkhaa..........",
-            "...........aabbbbbbbbbbbaa..........",
-            "............hhhhbbbbbbbaa...........",
-            "...........khhhhhbbbbbaa............",
-            "............hhhhbbbbbaa.............",
-            "...............aaaaaaa..............",
-            "..............aaaaaaaaa.............",
-            ".............aabbbbbbbaa............",
-            "............aabbbbbbbbbaa..aa.......",
-            "............abbbbbbbbbbba.a.a.......",
-            "............aabbbbbbbbbaaa..........",
-            ".............aabbbbbbbaa............",
-            ".............aaaaaaaaaaa............",
-            ".............aaa.....aaa............",
-            ".............aaa.....aaa............",
-            ".............aaa.....aaa............",
-            ".............aaa.....aaa............",
-            "....................................",
-            "....................................",
-            "....................................",
-            "...................................."
-        ],
-        palette: palette
-    )
 }

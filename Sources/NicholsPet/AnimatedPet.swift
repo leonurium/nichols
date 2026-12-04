@@ -20,6 +20,8 @@ public struct AnimatedPet: View {
     public let mouthCurveOverride: Double?
     /// Extra hop for a reaction burst, in cells.
     public var reactionCells: CGFloat = 0
+    /// True while the scene is moving the pet, which drives the leg cycle.
+    public var isTravelling: Bool = false
 
     public init(
         species: Species,
@@ -27,9 +29,11 @@ public struct AnimatedPet: View {
         personality: Personality,
         reduceMotion: Bool = false,
         mouthCurveOverride: Double? = nil,
-        reactionCells: CGFloat = 0
+        reactionCells: CGFloat = 0,
+        isTravelling: Bool = false
     ) {
         self.reactionCells = reactionCells
+        self.isTravelling = isTravelling
         self.species = species
         self.pose = pose
         self.personality = personality
@@ -97,8 +101,9 @@ public struct AnimatedPet: View {
         // Legs swing while walking, in step with the body bob. `swayCells` is
         // non-zero when the pet is actually travelling, so the legs do not wave
         // while it stands still.
-        if p.swayCells != 0 {
-            p.legPhase = (sin(t / (0.32 * tempo) * 2 * .pi) > 0) ? 1 : -1
+        if isTravelling || p.swayCells != 0 {
+            // Alternate steps briskly; a slower cadence looks like floating.
+            p.legPhase = (sin(t / (0.18 * tempo) * 2 * .pi) > 0) ? 1 : -1
         }
 
         // Tail sway.

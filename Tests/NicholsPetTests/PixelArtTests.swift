@@ -71,10 +71,10 @@ final class PixelArtTests: XCTestCase {
         XCTAssertEqual(seen.count, Species.allCases.count)
     }
 
-    func testAllSixSpeciesExist() {
+    func testEveryShippedSpeciesExists() {
         XCTAssertEqual(
             Set(Species.allCases.map(\.rawValue)),
-            ["cat", "dog", "capybara", "bear", "monkey", "rat"]
+            ["cat", "capybara", "bear"]
         )
     }
 

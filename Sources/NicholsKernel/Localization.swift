@@ -138,11 +138,8 @@ public enum LocKey {
 
     // Species
     public static let speciesCat = "species.cat"
-    public static let speciesDog = "species.dog"
     public static let speciesCapybara = "species.capybara"
     public static let speciesBear = "species.bear"
-    public static let speciesMonkey = "species.monkey"
-    public static let speciesRat = "species.rat"
 
     // AI mode selection
     public static let modeOnDevice = "mode.onDevice"

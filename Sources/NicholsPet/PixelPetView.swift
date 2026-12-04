@@ -74,7 +74,7 @@ public struct PixelPetView: View {
         if lying {
             // Squash vertically and sink: a curled, lying silhouette rather than a
             // standing pet with closed eyes.
-            lyingScaleY = 0.62
+            lyingScaleY = 0.46
             y0 = size.height - artHeight * lyingScaleY
         }
 
@@ -83,35 +83,40 @@ public struct PixelPetView: View {
         // keeps the sprite a single source of truth.
         let eyesClosed = parameters.eyeOpenness <= 0.2
 
-        if lying {
-            // To the RIGHT of the pet: a 30 pt tall frame has no room to stack
-            // marks above the sprite, but it has horizontal space to spare.
-            drawSleepMarks(into: &context,
-                           x: x0 + artWidth + cell * 0.5,
-                           y: cell * 0.5,
-                           cell: cell)
-        }
-
         // Walk cycle: the bottom rows (legs) alternate by one cell on each step, so
         // the pet looks like it is striding instead of sliding along the ground.
         let isWalking = parameters.legPhase != 0
         let walkPhase = Int(parameters.legPhase.rounded()) % 2
         let legRowStart = Int(Double(sprite.height) * 0.78)
 
-        // Row step must match the cell height, or squashed rows overlap into a blob.
-        let rowStep = cell * lyingScaleY
+        // Upright body: sleep is shown by closed eyes and Zzz, not by deforming the
+        // silhouette (a squashed pet read as "flattened", not "resting").
+        let rowStep = cell
         for (rowIndex, row) in sprite.rows.enumerated() {
             let y = y0 + CGFloat(rowIndex) * rowStep
             for (colIndex, char) in row.enumerated() {
                 guard let role = sprite.palette[char] else { continue }
-                if eyesClosed && role == .ink && isEyeRow(rowIndex, sprite: sprite) { continue }
+                if eyesClosed, role == .ink, isEyeRow(rowIndex, sprite: sprite) {
+                    // A short closed lid rather than a hole where the eye was.
+                    let lidHeight = max(cell * 0.45, 1)
+                    let lid = CGRect(
+                        x: (x0 + CGFloat(colIndex) * cell - cell * 0.5),
+                        y: y + (cell - lidHeight) / 2,
+                        width: cell * 2,
+                        height: lidHeight
+                    )
+                    context.fill(Path(lid.insetBy(dx: -0.25, dy: -0.25)),
+                                 with: .color(color(for: .ink, tint: tint)))
+                    continue
+                }
 
                 var x = x0 + CGFloat(colIndex) * cell
                 if parameters.legPhase != 0, rowIndex >= legRowStart {
-                    // Left and right halves step in opposite directions.
+                    // A WHOLE cell, not a fraction: at 1 pt cells a 0.35-cell shift
+                    // was a third of a point and could not be seen.
                     let isLeftHalf = colIndex < sprite.width / 2
-                    let shift = (walkPhase == 0) == isLeftHalf ? 1.0 : -1.0
-                    x += CGFloat(shift) * cell * 0.35
+                    let forward = (walkPhase == 0) == isLeftHalf
+                    x += (forward ? cell : -cell)
                 }
                 // Align every cell to the device-pixel grid and fill edge to edge,
                 // so no anti-aliasing appears between cells. This is what makes the
@@ -120,7 +125,7 @@ public struct PixelPetView: View {
                     x: (x * 2).rounded() / 2,
                     y: (y * 2).rounded() / 2,
                     width: cell,
-                    height: cell * lyingScaleY
+                    height: cell
                 )
                 context.fill(
                     Path(rect.insetBy(dx: -0.25, dy: -0.25)),
@@ -132,50 +137,19 @@ public struct PixelPetView: View {
 
     /// Eye rows are the ones containing ink surrounded by body, which is how the
     /// sprites are authored. Detecting it here avoids a second eye-closed sprite.
+    /// A row is an eye row when it holds at least two isolated ink cells, which is
+    /// how the sprites are authored (two eyes, or two eyes plus a nose). A single
+    /// isolated ink cell is a nose and must not be flattened into a lid.
     private func isEyeRow(_ rowIndex: Int, sprite: PixelSprite) -> Bool {
         guard rowIndex < sprite.rows.count else { return false }
         let row = Array(sprite.rows[rowIndex])
-        // A single 'k' between body cells is an eye; a run of them is a mouth.
+        var isolated = 0
         for (i, c) in row.enumerated() where c == "k" {
             let prev = i > 0 ? row[i - 1] : "."
             let next = i < row.count - 1 ? row[i + 1] : "."
-            if prev != "k" && next != "k" { return true }
+            if prev != "k" && next != "k" { isolated += 1 }
         }
-        return false
-    }
-
-    /// Three "Z"s rising to the right. Sized in points, not cells: at cell size they
-    /// collapsed to a single unreadable speck above a 30 pt sprite.
-    private func drawSleepMarks(into context: inout GraphicsContext,
-                                x: CGFloat, y: CGFloat, cell: CGFloat) {
-        // Bright blue with a dark edge: white vanished on a midday sky, and a
-        // dark-only blue merged with the pet. Two passes gives it contrast on both.
-        let zColor = Color(red: 0.45, green: 0.78, blue: 1.0)
-        let zEdge = Color(red: 0.10, green: 0.22, blue: 0.45)
-        let thickness = max(cell * 1.2, 2.0)
-        for index in 0..<3 {
-            // Bigger glyphs stepping up-right; the canvas is only 30 pt tall so the
-            // first is anchored low and the rest climb toward the top edge.
-            let glyph = cell * (2.4 + CGFloat(index) * 1.0)
-            let origin = CGPoint(x: x + CGFloat(index) * cell * 3.0,
-                                 y: y + CGFloat(2 - index) * cell * 2.4)
-            func stroke(_ inset: CGFloat, _ color: Color, _ width: CGFloat) {
-                let top = CGRect(x: origin.x - inset, y: origin.y - inset,
-                                 width: glyph + inset * 2, height: width)
-                let bottom = CGRect(x: origin.x - inset,
-                                    y: origin.y + glyph - width + inset,
-                                    width: glyph + inset * 2, height: width)
-                context.fill(Path(top), with: .color(color))
-                context.fill(Path(bottom), with: .color(color))
-                var diag = Path()
-                diag.move(to: CGPoint(x: origin.x + glyph + inset, y: origin.y - inset))
-                diag.addLine(to: CGPoint(x: origin.x - inset, y: origin.y + glyph + inset))
-                context.stroke(diag, with: .color(color),
-                               style: StrokeStyle(lineWidth: width, lineCap: .round))
-            }
-            stroke(thickness * 0.7, zEdge, thickness * 1.9)   // dark edge
-            stroke(0, zColor, thickness)                      // bright fill
-        }
+        return isolated >= 2
     }
 
     private func color(for role: PixelRole, tint: Species.Palette) -> Color {

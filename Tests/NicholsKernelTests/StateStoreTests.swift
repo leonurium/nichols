@@ -99,3 +99,32 @@ final class LinePoolTests: XCTestCase {
         XCTAssertFalse(LinePool.line(for: .happy, language: .en, seed: -7).isEmpty)
     }
 }
+
+/// Species that no longer ship must not destroy a saved pet. `Species` previously
+/// used synthesised Codable, so a stored "rat" threw during decode and the whole
+/// save file was treated as corrupt.
+final class RemovedSpeciesTests: XCTestCase {
+    func testUnknownSpeciesFallsBackInsteadOfThrowing() throws {
+        for legacy in ["dog", "monkey", "rat", "unicorn"] {
+            let json = """
+            {"schemaVersion":1,"name":"Mochi","species":"\(legacy)","personality":{"preset":"lazy"},
+             "satiety":50,"energy":50,"hygiene":50,"happiness":50,"isSleeping":false,
+             "derivedTick":"2026-01-01T00:00:00Z","createdAt":"2026-01-01T00:00:00Z",
+             "poop":[],"feedCountSincePoop":0,"lastInteraction":"2026-01-01T00:00:00Z"}
+            """
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let state = try decoder.decode(PetState.self, from: Data(json.utf8))
+            XCTAssertEqual(state.species, .cat, "\(legacy) should fall back to cat")
+            XCTAssertEqual(state.name, "Mochi", "the rest of the pet must survive")
+            XCTAssertEqual(state.satiety, 50)
+        }
+    }
+
+    func testShippedSpeciesStillDecodeExactly() throws {
+        for species in Species.allCases {
+            let data = try JSONEncoder().encode(species)
+            XCTAssertEqual(try JSONDecoder().decode(Species.self, from: data), species)
+        }
+    }
+}

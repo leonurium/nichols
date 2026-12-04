@@ -7,7 +7,7 @@ final class PlayReducerTests: XCTestCase {
     private let t0 = Date(timeIntervalSince1970: 1_700_000_000)
 
     private func pet() -> PetState {
-        PetState.newborn(name: "Test", species: .dog, personality: .hyper, now: t0)
+        PetState.newborn(name: "Test", species: .bear, personality: .hyper, now: t0)
     }
 
     @MainActor

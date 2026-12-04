@@ -126,11 +126,10 @@ struct SpeciesRenderer {
 
         switch species {
         case .cat: drawCat(body: &part, head: &headCtx)
-        case .dog: drawDog(body: &part, head: &headCtx)
         case .capybara: drawCapybara(body: &part, head: &headCtx)
         // The pixel renderer is used for these; the vector path only needs a
         // drawable fallback so previews and snapshots never crash.
-        case .bear, .monkey, .rat: drawCapybara(body: &part, head: &headCtx)
+        case .bear: drawCapybara(body: &part, head: &headCtx)
         }
 
         if parameters.showSleepGlyphs { drawSleepGlyphs(into: &headCtx) }
@@ -349,10 +348,6 @@ extension Species {
             return Palette(body: Color(red: 0.93, green: 0.70, blue: 0.52),
                            accent: Color(red: 0.62, green: 0.40, blue: 0.30),
                            ink: Color(red: 0.12, green: 0.10, blue: 0.10))
-        case .dog:
-            return Palette(body: Color(red: 0.80, green: 0.64, blue: 0.44),
-                           accent: Color(red: 0.46, green: 0.32, blue: 0.22),
-                           ink: Color(red: 0.12, green: 0.10, blue: 0.10))
         case .capybara:
             return Palette(body: Color(red: 0.70, green: 0.53, blue: 0.38),
                            accent: Color(red: 0.44, green: 0.29, blue: 0.19),
@@ -361,14 +356,6 @@ extension Species {
             return Palette(body: Color(red: 0.55, green: 0.38, blue: 0.26),
                            accent: Color(red: 0.35, green: 0.23, blue: 0.16),
                            ink: Color(red: 0.10, green: 0.08, blue: 0.08))
-        case .monkey:
-            return Palette(body: Color(red: 0.52, green: 0.36, blue: 0.26),
-                           accent: Color(red: 0.82, green: 0.66, blue: 0.52),
-                           ink: Color(red: 0.10, green: 0.08, blue: 0.08))
-        case .rat:
-            return Palette(body: Color(red: 0.62, green: 0.62, blue: 0.66),
-                           accent: Color(red: 0.85, green: 0.70, blue: 0.72),
-                           ink: Color(red: 0.12, green: 0.10, blue: 0.12))
         }
     }
 }

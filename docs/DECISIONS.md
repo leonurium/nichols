@@ -901,3 +901,87 @@ horizontally by ±0.35 cells, alternating per side, driven by `legPhase`. The ph
 only advances while the pet is actually travelling (`swayCells != 0`), so the legs do
 not wave while it stands still. At 30 pt tall this reads as a small shuffling step
 rather than articulated legs — honest limitation of the size, not of the approach.
+
+---
+
+## ADR-045 — Sleep and walk needed to change silhouette, not just scale
+
+**Sleep read as "sitting", not lying.** The first attempt squashed the whole sprite
+uniformly to 0.62, which produces a short standing pet. Real lying-down has a
+different distribution: the body flattens while the head stays readable. Now the body
+rows compress to 0.46 and a further 0.75 on top of that, while the head rows keep
+their height, and the whole thing sits on the ground line. The Zzz sits to the right.
+
+**The walk looked like dragging because two things were wrong:**
+
+1. The leg offset was **0.35 cells** — a third of a point at this scale, which is
+   literally invisible. Now a whole cell, alternating per side.
+2. The cycle was keyed off `swayCells`, which is the idle *fidget*, not travel. A pet
+   walking to food therefore never animated at all. It is now keyed off
+   `isTravelling` (scene has a `targetX`), so the legs move precisely when the pet is
+   actually going somewhere.
+3. Added a one-cell body lift on alternate steps. At 30 pt tall, leg offsets alone
+   are too small to read; the vertical bob is what actually communicates "stepping".
+
+**Honest limitation.** This is still a two-frame shuffle, not articulated legs. Proper
+gait would need either per-species walk sprites (2–3 frames each) or a taller canvas,
+and the bar is fixed at 30 pt. The current result reads as walking rather than
+floating, which is the specific complaint being addressed.
+
+---
+
+## ADR-046 — Sleep is shown by eyelids and animated text, not by deforming the pet
+
+**The lying-down pose was worse than the problem.** Squashing the sprite to 0.46 —
+even with the head held upright — read as a *flattened* pet, not a resting one. Two
+attempts at tuning the ratio both looked wrong, so the deformation is gone entirely.
+The pet stays upright.
+
+**What actually communicates sleep now:**
+
+1. **Closed eyelids.** Previously the eye pixels were simply deleted
+   (`if eyesClosed { continue }`), which left empty sockets. They are now replaced by
+   a short horizontal lid across each eye. `isEyeRow` also had a bug worth noting: it
+   matched any isolated ink cell, so the *nose* was being flattened into a lid too.
+   It now requires at least two isolated ink cells in a row, which is how the sprites
+   are authored (two eyes, or two eyes plus a nose).
+2. **Animated "zzz" in real text**, beside the pet. Pixel-drawn marks failed three
+   times for structural reasons: a 30 pt canvas clips anything above the sprite,
+   cell-sized glyphs were a few points across, and dark-on-dark or light-on-sky had no
+   contrast. Text sidesteps all of it — three rounded "z"s of increasing size drift up
+   and to the right, fading as they rise, on a 1.6 s loop. `reduceMotion` renders a
+   static frame.
+
+**Lesson.** When a visual keeps needing tuning, the medium may be wrong rather than
+the values. Three rounds of adjusting pixel Zzz were stuck on the canvas being 30 pt
+tall; a text overlay is legible at any size and was a smaller change than the fourth
+pixel attempt would have been.
+
+---
+
+## ADR-047 — Reducing the species set required a migration
+
+**Removing species is not a code-only change.** `Species` used synthesised `Codable`,
+so a saved pet whose species was `"dog"`, `"monkey"`, or `"rat"` would throw during
+decode. `StateStore` treats any decode failure as corruption: it moves the file to a
+backup and starts a fresh pet. So deleting three enum cases would have silently
+destroyed the name, stats, age, and identity of any user who had chosen one of them.
+
+This was caught by checking the live save file rather than assuming: it contained
+`"rat"`, which no longer existed in the enum.
+
+**Fix.** `Species` now decodes tolerantly: an unrecognised raw value falls back to
+`.cat` instead of throwing, so the rest of the pet survives and only the species
+changes. `RemovedSpeciesTests` covers `dog`, `monkey`, `rat` and a nonsense value, and
+asserts the name and stats are preserved.
+
+**Verified on the real save file.** After restarting, the stored `"rat"` became
+`"cat"` with the name (`nick`) and satiety (91.7) intact.
+
+**Shipped set:** cat, capybara, bear. The picker in Settings and onboarding is
+`ForEach(Species.allCases)`, so it followed automatically — no view changes needed.
+Localisation keys for the removed species were deleted from the String Catalog, and
+`CatalogTests` confirms every remaining `LocKey` still resolves in both languages.
+
+**Lesson.** An enum is a persistence format. Deleting a case is a schema change and
+needs the same care as altering a database column.
