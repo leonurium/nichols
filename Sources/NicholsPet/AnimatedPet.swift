@@ -18,14 +18,18 @@ public struct AnimatedPet: View {
     public let personality: Personality
     public let reduceMotion: Bool
     public let mouthCurveOverride: Double?
+    /// Extra hop for a reaction burst, in cells.
+    public var reactionCells: CGFloat = 0
 
     public init(
         species: Species,
         pose: Pose,
         personality: Personality,
         reduceMotion: Bool = false,
-        mouthCurveOverride: Double? = nil
+        mouthCurveOverride: Double? = nil,
+        reactionCells: CGFloat = 0
     ) {
+        self.reactionCells = reactionCells
         self.species = species
         self.pose = pose
         self.personality = personality
@@ -93,6 +97,8 @@ public struct AnimatedPet: View {
         // Tail sway.
         let tailPhase = (t / (0.8 * tempo)) * 2 * .pi
         p.tailAngle += Double(sin(tailPhase)) * 0.18
+
+        p.reactionCells = reactionCells
 
         // Blink: deterministic pseudo-random schedule derived from the clock,
         // so it never needs per-frame bookkeeping.

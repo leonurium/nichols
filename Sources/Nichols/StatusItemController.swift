@@ -17,8 +17,11 @@ final class StatusItemController {
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
 
         if let button = statusItem.button {
-            button.image = Self.templateIcon()
-            button.image?.isTemplate = true
+            if let icon = Self.templateIcon() {
+                button.image = icon
+            } else {
+                button.title = "🐾"
+            }
             button.action = #selector(togglePopover)
             button.target = self
             button.toolTip = "\(Brand.displayName) — \(model.petName)"
@@ -42,17 +45,15 @@ final class StatusItemController {
 
     /// A minimal paw-over-bar glyph, drawn as a template image so it adapts to
     /// the menu bar appearance.
-    private static func templateIcon() -> NSImage {
-        let size = NSSize(width: 18, height: 18)
-        let image = NSImage(size: size)
-        image.lockFocus()
-        NSColor.black.setStroke()
-        let bar = NSBezierPath(roundedRect: NSRect(x: 1, y: 1, width: 16, height: 7), xRadius: 2, yRadius: 2)
-        bar.fill()
-        let head = NSBezierPath(ovalIn: NSRect(x: 5, y: 9, width: 8, height: 7))
-        head.fill()
-        image.unlockFocus()
-        image.isTemplate = true
+    /// Menu bar icon. An SF Symbol rather than hand-drawn shapes: the previous
+    /// lockFocus drawing produced a blank image, so the item existed but was
+    /// invisible.
+    private static func templateIcon() -> NSImage? {
+        let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
+        let image = NSImage(systemSymbolName: "pawprint.fill",
+                            accessibilityDescription: Brand.displayName)?
+            .withSymbolConfiguration(config)
+        image?.isTemplate = true
         return image
     }
 

@@ -3,24 +3,37 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// Registers a view as a Control Strip (system tray) item.
+/// Presents a full-width interactive view in the system-modal Touch Bar.
 ///
-/// Two findings drive this design (ADR-030):
-/// 1. A raw `NSView` in a tray item paints but never receives touches; an
-///    `NSButton` in the same place receives them immediately.
-/// 2. A SwiftUI view hosting the content is display-only here, so taps are
-///    captured by the enclosing button and delivered through `onTap`.
+/// Based on two working open-source implementations (jangoeksu/TouchBarPET and
+/// hamzabdr36/TouchBarPet), which both use this exact arrangement:
+///
+/// - The bar's single item is a custom `NSView` with
+///   `allowedTouchTypes = [.direct]`, `intrinsicContentSize = 1085 x 30`, and
+///   `touchesBegan/Moved/Ended` overrides. That is what delivers taps **with
+///   coordinates and drags** — a plain button gives neither.
+/// - `principalItemIdentifier` must be the *canvas* identifier, and that same
+///   identifier must also be in `defaultItemIdentifiers`. Pointing it at the
+///   Control Strip anchor asserts in NSTouchBarItemTree.
+/// - Presentation uses `presentSystemModalTouchBar:placement:systemTrayItemIdentifier:`
+///   when available (placement 1 = stays until dismissed).
 @interface NBTouchBarTray : NSObject
 
-/// Adds `view` to the Control Strip. `onTap` receives the tap location in view
-/// coordinates. The item is retained for the life of the process.
-+ (BOOL)attachView:(NSView *)view
-        identifier:(NSString *)identifier
-             width:(CGFloat)width
-            height:(CGFloat)height
-             onTap:(nullable void (^)(CGPoint location))onTap;
+/// Installs `bar` as the system-modal bar, with `trayID` as the Control Strip anchor.
++ (BOOL)presentBar:(NSTouchBar *)bar trayIdentifier:(NSString *)trayID
+    NS_SWIFT_NAME(present(_:trayIdentifier:));
 
-+ (void)detachIdentifier:(NSString *)identifier;
++ (void)dismissBar:(NSTouchBar *)bar NS_SWIFT_NAME(dismiss(_:));
+
+/// Adds `item` to the Control Strip and makes it visible.
++ (void)installTrayItem:(NSTouchBarItem *)item identifier:(NSString *)identifier
+    NS_SWIFT_NAME(installItem(_:identifier:));
+
+/// Removes the Control Strip item.
++ (void)removeTrayItem:(NSString *)identifier NS_SWIFT_NAME(removeItem(_:));
+
+/// Whether the close box is shown while the modal bar is frontmost.
++ (void)setCloseBoxVisible:(BOOL)visible;
 
 @end
 

@@ -1,89 +1,88 @@
 #import "TouchBarTray.h"
+#import <dlfcn.h>
 
-extern void DFRElementSetControlStripPresenceForIdentifier(NSString *, BOOL);
-extern void DFRSystemModalShowsCloseBoxWhenFrontMost(BOOL);
+// All private symbols are resolved at runtime (dlopen/dlsym, respondsToSelector)
+// so the app still builds and launches if Apple renames or removes any of them.
+// The arrangement below is taken from two working open-source projects
+// (jangoeksu/TouchBarPET, hamzabdr36/TouchBarPet). See ADR-035.
 
-@interface NSTouchBarItem ()
-+ (void)addSystemTrayItem:(NSTouchBarItem *)item;
-@end
-
-// Measured on macOS 26 (MacBookPro17,1), each in the same tray item:
-//
-//   [NSButton buttonWithTitle:target:action:]   -> receives taps (65+ observed)
-//   [[NSButton alloc] initWithFrame:...]        -> no taps
-//   a raw NSView with a layer                   -> no taps
-//   an NSHostingView                            -> no taps
-//
-// The deciding factor is the class factory plus a target/action. So the item's
-// view is a button built that way, and the SwiftUI content is added inside it.
-// See ADR-030.
-
-@interface NBTrayTarget : NSObject
-+ (instancetype)shared;
-- (void)setTapHandler:(void (^)(void))handler;
-- (void)clicked:(id)sender;
-@end
-
-@implementation NBTrayTarget {
-    void (^_onTap)(void);
-}
-+ (instancetype)shared {
-    static NBTrayTarget *s;
+static void *NBSymbol(const char *name) {
+    static void *handle = NULL;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ s = [NBTrayTarget new]; });
-    return s;
+    dispatch_once(&once, ^{
+        handle = dlopen("/System/Library/PrivateFrameworks/DFRFoundation.framework/DFRFoundation",
+                        RTLD_LAZY);
+    });
+    return handle ? dlsym(handle, name) : NULL;
 }
-- (void)setTapHandler:(void (^)(void))handler { _onTap = [handler copy]; }
-- (void)clicked:(id)sender { if (_onTap) { _onTap(); } }
-@end
-
-static NSMutableDictionary<NSString *, NSTouchBarItem *> *gItems = nil;
 
 @implementation NBTouchBarTray
 
-+ (BOOL)attachView:(NSView *)view
-        identifier:(NSString *)identifier
-             width:(CGFloat)width
-            height:(CGFloat)height
-             onTap:(void (^)(CGPoint))onTap {
-    if (view == nil || identifier.length == 0) { return NO; }
-    if (gItems == nil) { gItems = [NSMutableDictionary dictionary]; }
++ (BOOL)presentBar:(NSTouchBar *)bar trayIdentifier:(NSString *)trayID {
+    if (bar == nil || trayID.length == 0) { return NO; }
+    Class cls = [NSTouchBar class];
 
-    // Class factory + target/action: the only construction observed to work.
-    NBTrayTarget *target = [NBTrayTarget shared];
-    // Plain NSButton, factory-created, then target/action assigned as properties.
-    // Passing them to the factory, or using a subclass that overrides hitTest,
-    // both fail to receive taps. See ADR-030.
-    NSButton *button = [NSButton buttonWithTitle:@"" target:nil action:nil];
-    button.target = target;
-    button.action = @selector(clicked:);
-    button.frame = NSMakeRect(0, 0, width, height);
-    button.bordered = NO;
+    // macOS 10.14+: the placement variant. Placement 1 = system modal, and it
+    // stays until dismissed. This is the call that actually keeps the bar up.
+    SEL withPlacement =
+        NSSelectorFromString(@"presentSystemModalTouchBar:placement:systemTrayItemIdentifier:");
+    if ([cls respondsToSelector:withPlacement]) {
+        IMP imp = [cls methodForSelector:withPlacement];
+        ((void (*)(id, SEL, id, NSInteger, id))imp)(cls, withPlacement, bar, 1, trayID);
+        return YES;
+    }
 
-    [target setTapHandler:^{
-        if (onTap) { onTap(CGPointMake(width / 2.0, height / 2.0)); }
-    }];
-
-    view.frame = NSMakeRect(0, 0, width, height);
-    view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-    [button addSubview:view];
-
-    NSCustomTouchBarItem *item =
-        [[NSCustomTouchBarItem alloc] initWithIdentifier:identifier];
-    item.visibilityPriority = NSTouchBarItemPriorityHigh;
-    item.view = button;
-    gItems[identifier] = item;
-
-    DFRSystemModalShowsCloseBoxWhenFrontMost(YES);
-    [NSTouchBarItem addSystemTrayItem:item];
-    DFRElementSetControlStripPresenceForIdentifier(identifier, YES);
-    return YES;
+    // Older / alias names, newest first.
+    NSArray<NSString *> *names = @[
+        @"presentSystemModalTouchBar:systemTrayItemIdentifier:",
+        @"presentSystemModalFunctionBar:systemTrayItemIdentifier:",
+    ];
+    for (NSString *name in names) {
+        SEL selector = NSSelectorFromString(name);
+        if ([cls respondsToSelector:selector]) {
+            IMP imp = [cls methodForSelector:selector];
+            ((void (*)(id, SEL, id, id))imp)(cls, selector, bar, trayID);
+            return YES;
+        }
+    }
+    return NO;
 }
 
-+ (void)detachIdentifier:(NSString *)identifier {
++ (void)dismissBar:(NSTouchBar *)bar {
+    if (bar == nil) { return; }
+    Class cls = [NSTouchBar class];
+    for (NSString *name in @[@"dismissSystemModalTouchBar:", @"dismissSystemModalFunctionBar:"]) {
+        SEL selector = NSSelectorFromString(name);
+        if ([cls respondsToSelector:selector]) {
+            IMP imp = [cls methodForSelector:selector];
+            ((void (*)(id, SEL, id))imp)(cls, selector, bar);
+            return;
+        }
+    }
+}
+
++ (void)installTrayItem:(NSTouchBarItem *)item identifier:(NSString *)identifier {
+    if (item == nil || identifier.length == 0) { return; }
+    SEL selector = NSSelectorFromString(@"addSystemTrayItem:");
+    if ([NSTouchBarItem respondsToSelector:selector]) {
+        IMP imp = [NSTouchBarItem methodForSelector:selector];
+        ((void (*)(id, SEL, id))imp)([NSTouchBarItem class], selector, item);
+    }
+    void (*setPresence)(NSString *, BOOL) =
+        (void (*)(NSString *, BOOL))NBSymbol("DFRElementSetControlStripPresenceForIdentifier");
+    if (setPresence) { setPresence(identifier, YES); }
+}
+
++ (void)removeTrayItem:(NSString *)identifier {
     if (identifier.length == 0) { return; }
-    DFRElementSetControlStripPresenceForIdentifier(identifier, NO);
-    [gItems removeObjectForKey:identifier];
+    void (*setPresence)(NSString *, BOOL) =
+        (void (*)(NSString *, BOOL))NBSymbol("DFRElementSetControlStripPresenceForIdentifier");
+    if (setPresence) { setPresence(identifier, NO); }
+}
+
++ (void)setCloseBoxVisible:(BOOL)visible {
+    void (*fn)(BOOL) = (void (*)(BOOL))NBSymbol("DFRSystemModalShowsCloseBoxWhenFrontMost");
+    if (fn) { fn(visible); }
 }
 
 @end

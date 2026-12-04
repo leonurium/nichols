@@ -6,8 +6,10 @@ import NicholsPet
 /// stray character silently shifts a whole face. This caught several real defects
 /// during authoring (ragged rows, ears off the grid edge).
 final class PixelArtTests: XCTestCase {
-    private let expectedWidth = 20
-    private let expectedHeight = 20
+    // Full-body sprites: 36 cells wide, 30 rows tall, so one cell is exactly one
+    // point in the 30 pt bar (2 device px at 2x).
+    private let expectedWidth = 36
+    private let expectedHeight = 30
 
     func testEverySpeciesHasAWellFormedSprite() {
         for species in Species.allCases {

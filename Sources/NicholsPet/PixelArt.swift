@@ -3,16 +3,14 @@ import NicholsKernel
 
 /// A species drawn as a pixel grid.
 ///
-/// The Touch Bar is 30 pt tall and 2x, so a 20-row grid gives exactly 3 device
-/// pixels per cell — the only size that lands on integer pixels at this height.
-/// Each sprite is a fixed set of strings, one character per cell, which makes the
-/// artwork reviewable in a text diff rather than buried in drawing code.
+/// The Touch Bar is 30 pt tall and 2x. A 30-row grid with 1 pt cells gives exactly
+/// 2 device pixels per cell: chunky, hard-edged pixels with no smoothing, and the
+/// only configuration that also fills the bar's full height.
 ///
-/// Sprites are exactly 20 characters wide and 20 rows tall. `PixelArtTests` asserts
-/// that, and `make sprites` renders them for visual review.
+/// Sprites are 36 columns x 30 rows, one character per cell, so a new species is a
+/// string array rather than drawing code. `PixelArtTests` asserts the geometry.
 public struct PixelSprite: Equatable, Sendable {
     public let rows: [String]
-    /// Maps a character to a role. Unknown characters are transparent.
     public let palette: [Character: PixelRole]
 
     public init(rows: [String], palette: [Character: PixelRole]) {
@@ -44,176 +42,225 @@ public extension Species {
     }
 }
 
-/// Sprite definitions.
-///
-/// Characters: `b` body, `a` accent (ears/outline/limbs), `k` ink (eyes/nose),
-/// `h` highlight (muzzle/belly), `.` transparent.
-///
-/// Every sprite occupies rows 3–17 so there is vertical room for the idle bob
-/// without clipping, and is horizontally centred in the 20-wide grid.
+/// Characters: `b` body, `a` accent (outline/ears/limbs/tail), `k` ink
+/// (eyes/nose), `h` highlight (muzzle/belly), `.` transparent.
 public enum PixelArt {
     static let palette: [Character: PixelRole] = [
         "b": .body, "a": .accent, "k": .ink, "h": .highlight
     ]
 
-    /// Pointed ears, big round head, curled tail. Reads as a cat in silhouette.
     public static let cat = PixelSprite(
         rows: [
-            "....................",
-            "....................",
-            "...aa..........aa...",
-            "..aaaa........aaaa..",
-            "..aaaaa......aaaaa..",
-            "..aaaaaa....aaaaaa..",
-            "..aaaaaaaaaaaaaaaa..",
-            ".aabbbbbbbbbbbbbbaa.",
-            ".abbbbbbbbbbbbbbbba.",
-            ".abbkbbbbbbbbbbkbba.",
-            ".abbbbbbbbbbbbbbbba.",
-            ".abbbhhbbkkbbhhbbba.",
-            ".abbbbbbbbbbbbbbbba.",
-            ".abbbbbbbbbbbbbbbba.",
-            "..abbbbbbbbbbbbbba..",
-            "..aabbbbbbbbbbbbaa..",
-            "....aaaaaaaaaaaa....",
-            "....................",
-            "....................",
-            "...................."
+            "....................................",
+            "...........a............a...........",
+            "...........aaa........aaa...........",
+            "...........aaaaa....aaaaa...........",
+            "...........aaaaaaaaaaaaaa...........",
+            "............aabbbbbbbbbaa...........",
+            "...........aabbbbbbbbbbbaa..........",
+            "..........aabbbbbbbbbbbbbaa.........",
+            "..........abbbkkhbbbbkkhbba.........",
+            "..........abbbbbbbbbbbbbbba.........",
+            "..........abbbbbbbkkbbbbbba.........",
+            "..........aabbbbbbbbbbbbbaa.........",
+            "...........aabbbbhhhhbbbaa..........",
+            "............aabbbbbbbbbaa...........",
+            ".............aaaaaaaaaaa..aa........",
+            "..............aaaaaaaaa.....a.......",
+            ".............aabbbbbbbaa....a.......",
+            "............aabbbbbbbbbaa..a........",
+            "............abbbbbbbbbbba.a.........",
+            "............abbbbbbbbbbbaa..........",
+            "............abbbbbbbbbbba...........",
+            "............aabbbbbbbbbaa...........",
+            ".............aabbbbbbbaa............",
+            ".............aaaaaaaaaaa............",
+            ".............aaa.....aaa............",
+            ".............aaa.....aaa............",
+            ".............aaa.....aaa............",
+            "....................................",
+            "....................................",
+            "...................................."
         ],
         palette: palette
     )
 
-    /// Floppy ears hanging past the jaw, broader head, short upright tail.
     public static let dog = PixelSprite(
         rows: [
-            "....................",
-            "....................",
-            "..aaaaaaaaaaaaaaaa..",
-            ".aabbbbbbbbbbbbbbaa.",
-            ".abbbbbbbbbbbbbbbba.",
-            ".abbbbbbbbbbbbbbbba.",
-            ".abbbbbbbbbbbbbbbba.",
-            ".abbbkbbbbbbbbkbbba.",
-            ".abbbbbbbbbbbbbbbba.",
-            ".aabbbbbbbbbbbbbbaa.",
-            ".aabbbbhhhhhhhhbbaa.",
-            "..abbbhhhhhhhhhbba..",
-            "..abbbbbbkkbbbbbba..",
-            "..aabbbbbbbbbbbbaa..",
-            "....aaaaaaaaaaaa....",
-            "....................",
-            "....................",
-            "....................",
-            "....................",
-            "...................."
+            "....................................",
+            "....................................",
+            "....................................",
+            "............aaaaaaaaaaaaa...........",
+            "...........aabbbbbbbbbbbaa..........",
+            "..........aabbbbbbbbbbbbbaa.........",
+            ".......aaaabbbbbbbbbbbbbbbaaaa......",
+            "......aaaabbbbbbbbbbbbbbbbbaaaa.....",
+            "......aaaabbbbkkhbbbbkkhbbbaaaa.....",
+            "......aaaabbbbbbbbbbbbbbbbbaaaa.....",
+            "......aaaabbbbbbbbbbbbbbbbbaaaa.....",
+            "......aaaaabbbbbhhhhhbbbbbaaaaa.....",
+            ".......aa.aabbbhhhkkhhbbbaa.aa......",
+            "...........aabbhhhhhhhbbaa..........",
+            "............aaaahhhhhaaaa...........",
+            "............aaaaaaaaaaaaa...........",
+            "...........aabbbbbbbbbbbaa....a.....",
+            "..........aabbbbbbbbbbbbbaa..a......",
+            "..........abbbbbbbbbbbbbbba.a.......",
+            "..........abbbbbbbbbbbbbbba.........",
+            "..........abbbbbbbbbbbbbbba.........",
+            "..........aabbbbbbbbbbbbbaa.........",
+            "...........aabbbbbbbbbbbaa..........",
+            "............aaaaaaaaaaaaa...........",
+            "............aaaa.....aaaa...........",
+            "............aaaa.....aaaa...........",
+            "............aaaa.....aaaa...........",
+            "....................................",
+            "....................................",
+            "...................................."
         ],
         palette: palette
     )
 
-    /// Long low body, tiny ears high on the skull, blunt muzzle, no tail.
     public static let capybara = PixelSprite(
         rows: [
-            "....................",
-            "....................",
-            "....................",
-            "..a..............a..",
-            "..aa............aa..",
-            "..aaaaaaaaaaaaaaaa..",
-            ".aabbbbbbbbbbbbbbaa.",
-            ".abbbbbbbbbbbbbbbba.",
-            ".abbkbbbbbbbbbbkbba.",
-            ".abbbbbbbbbbbbbbbba.",
-            ".abbbbhhhhhhhhhbbba.",
-            ".abbbhhhkkkkkkhhbba.",
-            ".abbbbhhhhhhhhhbbba.",
-            ".abbbbbbbbbbbbbbbba.",
-            "..aabbbbbbbbbbbbaa..",
-            "....aaaaaaaaaaaa....",
-            "....................",
-            "....................",
-            "....................",
-            "...................."
+            "....................................",
+            "....................................",
+            "....................................",
+            "....................................",
+            "....................................",
+            "..........aa.............aa.........",
+            "....................................",
+            ".......aaaaaaaaaaaaaaaaaaaaa........",
+            "......aabbbbbbbbbbbbbbbbbbbaa.......",
+            ".....aabbbbbbbbbbbbbbbbbbbbbaa......",
+            "....aabbbbbbkkhbbbbbbbbkkhbbbaa.....",
+            "....abbbbbbbbbbbbbbbbbbbbbbbbba.....",
+            "....abhhhhbbbbbbbbbbbbbbbbbbbba.....",
+            "....ahhhhhhbbbbbbbbbbbbbbbbbbba.....",
+            "....hhhkhhhhbbbbbbbbbbbbbbbbbaa.....",
+            ".....hhhhhhbbbbbbbbbbbbbbbbbaa......",
+            "......hhhhbbbbbbbbbbbbbbbbbaa.......",
+            ".......aaaaaaaaaaaaaaaaaaaaa........",
+            "........aabbbbbbbbbbbbbbbbaa........",
+            ".......aabbbbbbbbbbbbbbbbbbaa.......",
+            ".......abbbbbbbbbbbbbbbbbbbba.......",
+            ".......abbbbbbbbbbbbbbbbbbbba.......",
+            ".......aabbbbbbbbbbbbbbbbbbaa.......",
+            "........aabbbbbbbbbbbbbbbbaa........",
+            ".........aaaaaaaaaaaaaaaaaa.........",
+            "..........aaaaa.......aaaaa.........",
+            "..........aaaaa.......aaaaa.........",
+            "..........aaaaa.......aaaaa.........",
+            "....................................",
+            "...................................."
         ],
         palette: palette
     )
 
-    /// Round ears on top, heavy brow, wide muzzle, stocky body.
     public static let bear = PixelSprite(
         rows: [
-            "....................",
-            "..aaa..........aaa..",
-            ".aaaaa........aaaaa.",
-            ".aaaaaa......aaaaaa.",
-            ".aaaaaaaaaaaaaaaaaa.",
-            ".aabbbbbbbbbbbbbbaa.",
-            ".abbbbbbbbbbbbbbbba.",
-            ".abbkbbbbbbbbbbkbba.",
-            ".abbbbbbbbbbbbbbbba.",
-            ".abbbbhhhhhhhhhbbba.",
-            ".abbbhhhhkkkkhhhbba.",
-            ".abbbbhhhhhhhhhbbba.",
-            ".abbbbbbbbbbbbbbbba.",
-            ".abbbbbbbbbbbbbbbba.",
-            "..aabbbbbbbbbbbbaa..",
-            "....aaaaaaaaaaaa....",
-            "....................",
-            "....................",
-            "....................",
-            "...................."
+            "............aa..........aa..........",
+            "...........abba........abba.........",
+            "..........abbbba......abbbba........",
+            ".........abbbbbba....abbbbbba.......",
+            "..........abbbba......abbbba........",
+            "...........aaaaaaaaaaaaaaaa.........",
+            "..........aabbbbbbbbbbbbbaa.........",
+            ".........aabbbbbbbbbbbbbbbaa........",
+            "........aabbbbbbbbbbbbbbbbbaa.......",
+            "........abbbbbkkhbbbbkkhbbbba.......",
+            "........abbbbbbbbbbbbbbbbbbba.......",
+            "........abbbbbbbbbbbbbbbbbbba.......",
+            "........abbbbbbbhhhhhhbbbbbba.......",
+            "........aabbbbbhhhkkhhhbbbbaa.......",
+            ".........aabbbbhhhhhhhhbbbaa........",
+            "..........aabbbbhhhhhhbbbaa.........",
+            "...........aaaaaaaaaaaaaaa..........",
+            "..........aabbbbbbbbbbbbbaa.........",
+            ".........aabbbbbbbbbbbbbbbaa........",
+            ".........abbbbbbbbbbbbbbbbba........",
+            ".........abbbbbbbbbbbbbbbbba........",
+            ".........aabbbbbbbbbbbbbbbaa........",
+            "..........aabbbbbbbbbbbbbaa.........",
+            "..........aaaaaaaaaaaaaaaaa.........",
+            "..........aaaaaa.....aaaaaa.........",
+            "..........aaaaaa.....aaaaaa.........",
+            "..........aaaaaa.....aaaaaa.........",
+            "..........aaaaaa.....aaaaaa.........",
+            "....................................",
+            "...................................."
         ],
         palette: palette
     )
 
-    /// Ears set wide at the sides, pale face patch, long curled tail.
     public static let monkey = PixelSprite(
         rows: [
-            "....................",
-            "....................",
-            "..aaaa........aaaa..",
-            ".abbbaa......aabbba.",
-            ".abbbaa......aabbba.",
-            ".aaaaabbbbbbbbaaaaa.",
-            "..abbbbbbbbbbbbbba..",
-            "..abbbbbbbbbbbbbba..",
-            "..abbkbbbbbbbbkbba..",
-            "..abbbhhhhhhhhbbba..",
-            "..abbbhkkkkkkhbbba..",
-            "..abbbhhhhhhhhbbba..",
-            "..abbbbbbbbbbbbbba..",
-            "..abbbbbbbbbbbbbba..",
-            "...aabbbbbbbbbbaa...",
-            "....aaaaaaaaaaaa.aa.",
-            "................aba.",
-            "................aab.",
-            ".................aa.",
-            "...................."
+            "....................................",
+            "....................................",
+            "..............aaaaaaaaa.............",
+            ".............aabbbbbbbaa............",
+            "............aabbbbbbbbbaa...........",
+            "...........aabbbbbbbbbbbaa..........",
+            "........a.aabbbbbbbbbbbbbaa.a.......",
+            ".......aaaabbbbbbbbbbbbbbbaaaa......",
+            "......aaaaabbbkkhbbbbkkhbbaaaaa.....",
+            "......aaaaabbbbbhhhhhbbbbbaaaaa.....",
+            "......aaaaaabbbhhhhhhhbbbaaaaaa.....",
+            "......aaaaaaabhhhhhhhhhbaaaaaaa.....",
+            ".......aaa..ahhhhhkhhhhha..aaa......",
+            "........a....ahhhhhhhhha....a.......",
+            "..............ahhhhhhha.............",
+            "............aaaaaaaaaaaaa...a.......",
+            "...........aabbbbbbbbbbbaa...a......",
+            "..........aabbbbbbbbbbbbbaa...a.....",
+            "..........abbbbbbbbbbbbbbba...a.....",
+            "..........abbbbbbbbbbbbbbba..a......",
+            "..........abbbbbbbbbbbbbbba.a.......",
+            "..........aabbbbbbbbbbbbbaa.........",
+            "...........aabbbbbbbbbbbaa..........",
+            "............aaaaaaaaaaaaa...........",
+            "............aaaa.....aaaa...........",
+            "............aaaa.....aaaa...........",
+            "............aaaa.....aaaa...........",
+            "....................................",
+            "....................................",
+            "...................................."
         ],
         palette: palette
     )
 
-    /// Big round ears, pointed snout, thin curling tail. Smallest silhouette.
     public static let rat = PixelSprite(
         rows: [
-            "....................",
-            "....................",
-            "..aaaa........aaaa..",
-            ".abbbba......abbbba.",
-            ".abbbba......abbbba.",
-            ".aaaaabbbbbbbbaaaaa.",
-            "...abbbbbbbbbbbba...",
-            "...abbbbbbbbbbbba...",
-            "...abbkbbbbbbkbba...",
-            "...abbbbbbbbbbbba...",
-            "....abbbhkkhbbba....",
-            "....abbbbbbbbbba....",
-            "....aabbbbbbbbaa....",
-            "......aaaaaaaa...aa.",
-            "................aba.",
-            "...............ab...",
-            "................a...",
-            "....................",
-            "....................",
-            "...................."
+            "...........a.............a..........",
+            "..........aba...........aba.........",
+            ".........abbba.........abbba........",
+            "........abbbbba.......abbbbba.......",
+            "........abbbbba.......abbbbba.......",
+            ".........abbba.aaaaaaa.abbba........",
+            "..........aba.aabbbbbaa.aba.........",
+            "...........a.aabbbbbbbaa.a..........",
+            "............aabbbbbbbbbaa...........",
+            "...........aabbkkhbbbkkhaa..........",
+            "...........aabbbbbbbbbbbaa..........",
+            "............hhhhbbbbbbbaa...........",
+            "...........khhhhhbbbbbaa............",
+            "............hhhhbbbbbaa.............",
+            "...............aaaaaaa..............",
+            "..............aaaaaaaaa.............",
+            ".............aabbbbbbbaa............",
+            "............aabbbbbbbbbaa..aa.......",
+            "............abbbbbbbbbbba.a.a.......",
+            "............aabbbbbbbbbaaa..........",
+            ".............aabbbbbbbaa............",
+            ".............aaaaaaaaaaa............",
+            ".............aaa.....aaa............",
+            ".............aaa.....aaa............",
+            ".............aaa.....aaa............",
+            ".............aaa.....aaa............",
+            "....................................",
+            "....................................",
+            "....................................",
+            "...................................."
         ],
         palette: palette
     )

@@ -17,6 +17,8 @@ public struct PetParameters: Equatable, Sendable {
     /// Upward hop in whole cells, for touch reactions. Quantised so the pixel grid
     /// stays aligned.
     public var hopCells: CGFloat = 0
+    /// Extra upward lift in whole cells for a reaction burst.
+    public var reactionCells: CGFloat = 0
     /// Sideways sway in whole cells.
     public var swayCells: CGFloat = 0
     public var showSleepGlyphs: Bool = false

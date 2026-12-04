@@ -3,8 +3,18 @@ import SwiftUI
 import NicholsKernel
 import NicholsTray
 
-/// How the pet gets onto the Touch Bar. Selected at launch based on hardware
-/// and build configuration. Every implementation degrades rather than fails.
+/// The Touch Bar surface the pet lives on.
+///
+/// Built to match two working open-source implementations (ADR-035):
+///
+/// - The bar's single item is a **custom `NSView`** with
+///   `allowedTouchTypes = [.direct]` and `touchesBegan/Moved/Ended` overrides.
+///   That is what delivers taps *with coordinates* and drags. A plain button gives
+///   `target/action` but no coordinates; an `NSHostingView` gives neither.
+/// - `principalItemIdentifier` is the canvas item, which is also in
+///   `defaultItemIdentifiers`.
+/// - The bar is presented with the `placement:` variant, and re-presented when the
+///   system drops it (sleep, unlock, another app's modal bar).
 @MainActor
 public protocol TouchBarPresenceStrategy: AnyObject {
     func activate(model: AppModelProtocol)
@@ -33,7 +43,6 @@ public final class AppOwnedTouchBar: NSObject, TouchBarPresenceStrategy, NSTouch
         let bar = NSTouchBar()
         bar.delegate = self
         bar.defaultItemIdentifiers = [identifier]
-        bar.customizationIdentifier = NSTouchBar.CustomizationIdentifier("\(Brand.bundleIdentifier).bar")
         touchBar = bar
         NSApplication.shared.touchBar = bar
         Log.touchbar.info("App-owned Touch Bar activated")
@@ -51,71 +60,94 @@ public final class AppOwnedTouchBar: NSObject, TouchBarPresenceStrategy, NSTouch
     }
 }
 
-/// Private-API strategy: the pet stays on the Control Strip regardless of the
-/// frontmost app. Compiled out of App Store builds.
 #if NICHOLS_PRIVATE_TOUCHBAR
+/// Private-API strategy: a full-width interactive canvas in the system modal
+/// region, which stays up regardless of which app is frontmost.
 public final class ControlStripPresence: NSObject, TouchBarPresenceStrategy, NSTouchBarDelegate {
     public let kind: PresenceKind = .controlStrip
 
-    private var touchBar: NSTouchBar?
+    public nonisolated static var isSupported: Bool {
+        NSClassFromString("NSTouchBar") != nil
+    }
+
+    private let trayID = "\(Brand.bundleIdentifier).pet.tray"
+    private let canvasID = NSTouchBarItem.Identifier("\(Brand.bundleIdentifier).pet.canvas")
+
+    private var bar: NSTouchBar?
     private weak var model: AppModelProtocol?
-    private let identifier = NSTouchBarItem.Identifier("\(Brand.bundleIdentifier).pet.strip")
+    private var timers: [Timer] = []
+    private var observers: [NSObjectProtocol] = []
 
     public override init() { super.init() }
 
-    /// Reads only thread-safe `dlsym` state (`DFRBridge` holds no AppKit state),
-    /// so it is `nonisolated` and callable from non-isolated dependency closures.
-    public nonisolated static var isSupported: Bool {
-        DFRBridge.shared.controlsStripPresence && DFRBridge.shared.symbolsPresent
-    }
-
     public func activate(model: AppModelProtocol) {
         self.model = model
+
         let bar = NSTouchBar()
         bar.delegate = self
-        bar.defaultItemIdentifiers = [identifier]
-        touchBar = bar
+        bar.defaultItemIdentifiers = [canvasID]
+        // Must be the canvas item, and it must also be in defaultItemIdentifiers.
+        bar.principalItemIdentifier = canvasID
+        self.bar = bar
 
-        // Registration goes through Objective-C: the identical call from Swift
-        // yields an item that paints but never receives touches on macOS 26
-        // (ADR-030). The view is still built in Swift/SwiftUI.
-        let resolvedWidth = BarLayout.compact.width
-        let host = NSHostingView(
-            rootView: PetBarView(model: model, layout: .compact, width: resolvedWidth)
-        )
-        host.frame = NSRect(x: 0, y: 0, width: resolvedWidth, height: 30)
-        NBTouchBarTray.attach(
-            host,
-            identifier: identifier.rawValue,
-            width: resolvedWidth,
-            height: 30
-        ) { [weak self] point in
-            MainActor.assumeIsolated {
-                self?.model?.barTapped(atX: point.x, width: resolvedWidth)
-            }
+        // Control Strip anchor, so the pet can be brought back if displaced.
+        let trayItem = NSCustomTouchBarItem(identifier: NSTouchBarItem.Identifier(trayID))
+        trayItem.view = NSButton(title: "🐾", target: self, action: #selector(showBar))
+        NBTouchBarTray.installItem(trayItem, identifier: trayID)
+
+        observeSystemEvents()
+        showBar()
+
+        // The system drops a modal bar after sleep, unlock, or another app's modal
+        // bar (Siri, screenshots, the brightness slider). Re-present on a timer so
+        // the pet comes back on its own.
+        let timer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.rePresentIfNeeded() }
         }
+        RunLoop.main.add(timer, forMode: .common)
+        timers.append(timer)
 
-        // Do NOT also set NSApplication.shared.touchBar here: that registers a
-        // second bar which competes with the tray item and stops it receiving
-        // input. The tray item alone is enough. See ADR-030.
-        Log.touchbar.info("Control Strip presence activated (objc tray shim)")
+        Log.touchbar.info("Control Strip presence activated (modal canvas)")
+    }
+
+    @objc private func showBar() {
+        guard let bar else { return }
+        NBTouchBarTray.setCloseBoxVisible(false)
+        NBTouchBarTray.present(bar, trayIdentifier: trayID)
+    }
+
+    private func rePresentIfNeeded() {
+        guard let bar, !bar.isVisible else { return }
+        showBar()
+    }
+
+    private func observeSystemEvents() {
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didWakeNotification,
+                     NSWorkspace.screensDidWakeNotification,
+                     NSWorkspace.sessionDidBecomeActiveNotification] {
+            let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.showBar() }
+            }
+            observers.append(token)
+        }
     }
 
     public func deactivate() {
-        _ = DFRBridge.shared.setControlStripPresence(identifier: identifier.rawValue, visible: false)
-        NSApplication.shared.touchBar = nil
-        touchBar = nil
+        timers.forEach { $0.invalidate() }
+        timers.removeAll()
+        let center = NSWorkspace.shared.notificationCenter
+        observers.forEach { center.removeObserver($0) }
+        observers.removeAll()
+        if let bar { NBTouchBarTray.dismiss(bar) }
+        NBTouchBarTray.removeItem(trayID)
+        bar = nil
         model = nil
     }
 
-    /// Control Strip items must fit the strip region, not the whole bar.
-    private func makeItem(model: AppModelProtocol) -> NSTouchBarItem? {
-        TouchBarFactory.makeItem(identifier: identifier.rawValue, model: model, layout: .compact)
-    }
-
     public func touchBar(_ touchBar: NSTouchBar, makeItemForIdentifier identifier: NSTouchBarItem.Identifier) -> NSTouchBarItem? {
-        guard let model else { return nil }
-        return TouchBarFactory.makeItem(identifier: identifier.rawValue, model: model, layout: .compact)
+        guard let model, identifier == canvasID else { return nil }
+        return TouchBarFactory.makeCanvasItem(identifier: identifier.rawValue, model: model)
     }
 }
 #endif
@@ -129,8 +161,7 @@ public final class DisabledPresence: TouchBarPresenceStrategy {
 }
 
 public enum PresenceSelector {
-    /// True when this build can use the private Control Strip path. Split out
-    /// from `make()` so it is queryable and testable without creating a strategy.
+    /// True when this build can use the private Control Strip path.
     public static var isPrivatePathUsable: Bool {
         #if NICHOLS_PRIVATE_TOUCHBAR
         return ControlStripPresence.isSupported
@@ -139,8 +170,6 @@ public enum PresenceSelector {
         #endif
     }
 
-    /// Human-readable description of the strategy this build will use. Purely a
-    /// function of build flags and `dlsym` state, so it is non-isolated.
     public static var strategyDescription: String {
         #if NICHOLS_PRIVATE_TOUCHBAR
         return isPrivatePathUsable
@@ -151,7 +180,6 @@ public enum PresenceSelector {
         #endif
     }
 
-    /// Order: hardware → private (if compiled in) → public → disabled.
     @MainActor
     public static func make() -> TouchBarPresenceStrategy {
         guard TouchBarDetector.hasTouchBar() else {

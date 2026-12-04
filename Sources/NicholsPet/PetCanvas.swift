@@ -30,7 +30,9 @@ public struct PetCanvas: View {
                     }
                 }
             }
-        .frame(width: 200, height: 30)
+        // No fixed size: the caller decides. A hardcoded 200x30 was clipped by the
+        // 140pt compact slot and sat left-aligned, which read as "cropped and off
+        // centre". Letting the parent size it means the artwork always centres.
         .opacity(isDimmed ? 0.55 : 1)
         .saturation(parameters.saturation)
     }

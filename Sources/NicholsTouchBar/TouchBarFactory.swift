@@ -7,6 +7,19 @@ import NicholsPet
 /// Builds the Touch Bar contents. Composed of three logical zones: pet, bubble,
 /// actions. Returns whichever strategy the build is allowed to use.
 public enum TouchBarFactory {
+    /// The interactive system-modal canvas. This is the item the bar presents.
+    @MainActor
+    public static func makeCanvasItem(
+        identifier: String,
+        model: AppModelProtocol
+    ) -> NSTouchBarItem {
+        let item = NSCustomTouchBarItem(identifier: NSTouchBarItem.Identifier(identifier))
+        item.visibilityPriority = .high
+        let canvas = PetCanvasView(model: model)
+        item.view = canvas
+        return item
+    }
+
     /// Builds one bar item.
     ///
     /// The width must match the region the item actually occupies. A Control Strip
@@ -55,7 +68,18 @@ public protocol AppModelProtocol: AnyObject {
     var canPlay: Bool { get }
     var isSleeping: Bool { get }
     var poopCount: Int { get }
+    var scene: PlaySession { get }
 
+    /// The interactive canvas reports real touch coordinates, so interactions are
+    /// positional: tap the pet, tap empty space to drop food, drag, tap poop.
+    func canvasTapped(atFraction x: Double)
+    func canvasDragged(toFraction x: Double, velocity: Double)
+    func canvasTouchEnded(atFraction x: Double)
+    func canvasTouchCancelled()
+
+    /// A named action from the bar's buttons: "pet", "feed", "play", "clean",
+    /// "sleep", "talk", "dropfood", "eatpoop".
+    func barActionTapped(_ action: String)
     /// A tap on the bar, in view coordinates. Routed to the pet or the action
     /// button depending on where it landed.
     func barTapped(atX x: CGFloat, width: CGFloat)

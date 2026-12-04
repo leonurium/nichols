@@ -44,8 +44,10 @@ public struct PetBarView: View {
 
     public var body: some View {
         HStack(spacing: 0) {
+            // The pet is centred inside its slot. It used to sit left-aligned in a
+            // slot narrower than the canvas, which looked cropped.
             petZone
-                .frame(width: layout == .compact ? 140 : 200)
+                .frame(width: layout == .compact ? 120 : 200)
 
             if layout.showsBubble {
                 bubbleZone
@@ -54,20 +56,25 @@ public struct PetBarView: View {
 
             actionZone
         }
-        .frame(width: width, height: 30)
+        // Fill whatever width the bar gives us. A fixed width became the hosting
+        // view's minimum, which made the Touch Bar item report minWidth=1085 and
+        // get clipped instead of laid out.
+        .frame(maxWidth: .infinity, minHeight: 30, maxHeight: 30)
         .background(Color(red: 0.04, green: 0.04, blue: 0.05))
         .contentShape(Rectangle())
     }
 
     private var petZone: some View {
-        AnimatedPet(
+        SceneView(
             species: model.species,
             pose: model.pose,
             personality: model.personality,
+            scene: model.scene,
+            poopCount: model.poopCount,
             reduceMotion: model.reduceMotion,
-            mouthCurveOverride: model.mouthCurve
+            mouthCurve: model.mouthCurve
         )
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         // A generous hit area: the whole zone responds, not just painted pixels.
         .contentShape(Rectangle())
         .onTapGesture { model.tapPet() }

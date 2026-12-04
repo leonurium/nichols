@@ -21,7 +21,13 @@ final class PreviewModel: AppModelProtocol {
     var canPlay = true
     var isSleeping = false
     var poopCount = 0
+    var scene: PlaySession = .resting
 
+    func barActionTapped(_ action: String) {}
+    func canvasTapped(atFraction x: Double) {}
+    func canvasDragged(toFraction x: Double, velocity: Double) {}
+    func canvasTouchEnded(atFraction x: Double) {}
+    func canvasTouchCancelled() {}
     func barTapped(atX x: CGFloat, width: CGFloat) {}
     func tapPet() {}
     func feed() {}

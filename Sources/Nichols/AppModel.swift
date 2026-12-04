@@ -167,13 +167,37 @@ final class AppModel: ObservableObject, AppModelProtocol {
 
     // MARK: - Lifecycle
 
+    /// Mirrors the persisted preference so views can bind to it.
+    @Published private(set) var touchBarPetEnabled = TouchBarPetPreference.enabled
+
+    /// Enables or disables the pet's takeover of the physical Touch Bar.
+    func setTouchBarPetEnabled(_ enabled: Bool) {
+        TouchBarPetPreference.enabled = enabled
+        touchBarPetEnabled = enabled
+        objectWillChange.send()
+        if enabled {
+            presence?.activate(model: self)
+        } else {
+            presence?.deactivate()
+        }
+    }
+
     func start() {
         guard !isStarted else { return }
         isStarted = true
 
+        // Build the presence object unconditionally: it is created here and used
+        // later by the toggle. Activating it is what claims the bar, so an early
+        // return left `presence` nil and the toggle silently did nothing.
+        presence = PresenceSelector.make()
+
+        guard TouchBarPetPreference.enabled else {
+            Log.touchbar.notice("Pet bar disabled by preference; system bar left alone")
+            return
+        }
+
         updateAnimationGate()
 
-        presence = PresenceSelector.make()
         presence?.activate(model: self)
 
         heartbeat?.invalidate()
@@ -265,14 +289,157 @@ final class AppModel: ObservableObject, AppModelProtocol {
 
     // MARK: - Intents (protocol)
 
-    /// Routes a tap on the compact bar. Left ~140pt is the pet; the rest is the
-    /// single action button. Mirrors `PetBarView`'s layout.
+    /// The on-bar scene: dropped food, pet position, and what it is doing.
+    @Published private(set) var scene: PlaySession = .resting
+    /// True while a finger is down, so drags can move the pet rather than drop food.
+    private var draggingPet = false
+
+    // MARK: - Canvas interaction (real Touch Bar touches)
+
+    /// A tap on the canvas. What it does depends on what is under the finger:
+    /// the poop, the pet, or empty space.
+    func canvasTapped(atFraction x: Double) {
+        // Poop is drawn at specific positions at the right end. Hit-test those
+        // exact spots, nearest first, and require a close match — a fixed 0.82
+        // threshold meant taps either missed the glyph or were claimed while the
+        // pet was also nearby.
+        if poopCount > 0 {
+            let spots = PlaySession.poopPositions(count: poopCount)
+            let nearest = spots.min { abs($0 - x) < abs($1 - x) } ?? 0
+            if abs(nearest - x) < 0.022 {
+                clean()
+                objectWillChange.send()
+                return
+            }
+        }
+
+        // Near the pet: pet it, with a visible jump. Tap while asleep wakes it.
+        if abs(x - scene.petX) < 0.12 {
+            if state.isSleeping {
+                toggleSleep()
+                scene.startReaction()
+                decayReaction()
+                return
+            }
+            draggingPet = true
+            tapPet()
+            scene.startReaction()
+            decayReaction()
+            return
+        }
+
+        // Anywhere else: drop food there and let the pet walk to it.
+        draggingPet = false
+        scene.dropFood(at: x)
+        objectWillChange.send()
+        advanceScene()
+    }
+
+    /// Dragging moves the pet directly, which is how you play with it.
+    func canvasDragged(toFraction x: Double, velocity: Double) {
+        guard draggingPet else { return }
+        scene.petX = min(max(x, 0.05), 0.95)
+        scene.targetX = nil
+        scene.activity = .happy
+        objectWillChange.send()
+    }
+
+    /// Releasing a dragged pet counts as play: it gets a real hop and a burst of
+    /// happiness, rather than dropping back to idle.
+    func canvasTouchEnded(atFraction x: Double) {
+        guard draggingPet else { return }
+        draggingPet = false
+        play()
+        scene.startReaction()
+        decayReaction()
+        objectWillChange.send()
+    }
+
+    /// Steps the reaction hop down to zero so the pet lands.
+    private func decayReaction() {
+        Task { @MainActor in
+            for _ in 0..<8 {
+                try? await Task.sleep(nanoseconds: 70_000_000)
+                scene.decayReaction()
+                objectWillChange.send()
+            }
+            scene.reactionHop = 0
+            scene.settle()
+            objectWillChange.send()
+        }
+    }
+
+    func canvasTouchCancelled() {
+        draggingPet = false
+    }
+
+    /// Named actions, kept for the app-owned bar and the popover.
+    func barActionTapped(_ action: String) {
+        switch action {
+        case "pet": tapPet()
+        case "feed": feed()
+        case "play": play()
+        case "clean": clean()
+        case "sleep": toggleSleep()
+        case "talk": talk()
+        default: break
+        }
+    }
+
+    /// Steps the scene so the pet visibly walks to food instead of teleporting.
+    private func advanceScene() {
+        Task { @MainActor in
+            var guardCount = 0
+            while guardCount < 60 {
+                guardCount += 1
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                let arrived = scene.step(delta: 0.05)
+                if arrived, let item = scene.reachableFood {
+                    scene.eat(item)
+                    scene.settle()
+                    petStore.send(.feed(at: timeSource.now()))
+                    save()
+                }
+                objectWillChange.send()
+                if scene.targetX == nil && scene.food.isEmpty { break }
+            }
+            scene.settle()
+            objectWillChange.send()
+        }
+    }
+
+    /// Routes a tap on the bar to the pet or one of the action buttons.
+    ///
+    /// Mirrors `PetBarView`: pet on the left, five 52 pt action buttons at the
+    /// right with 4 pt gaps and a 6 pt trailing inset. Compact bars have a single
+    /// action instead.
     func barTapped(atX x: CGFloat, width: CGFloat) {
-        let petZone: CGFloat = 140
+        guard width > 0 else { return }
+
+        // Compact bar: pet zone then one action.
+        if width < 400 {
+            if x <= 120 { tapPet() } else { performCompactAction() }
+            return
+        }
+
+        let petZone: CGFloat = 200
+        let actionsWidth: CGFloat = 52 * 5 + 4 * 4 + 6
+        let actionsStart = width - actionsWidth
+
         if x <= petZone {
             tapPet()
-        } else {
-            performCompactAction()
+            return
+        }
+        guard x >= actionsStart else { return }   // bubble area: no action
+
+        let slot = Int((x - actionsStart) / 56)
+        switch slot {
+        case 0: feed()
+        case 1: play()
+        case 2: clean()
+        case 3: toggleSleep()
+        case 4: talk()
+        default: break
         }
     }
 

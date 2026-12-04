@@ -43,6 +43,29 @@ struct ChatPopoverView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
+            // Reachable here because an LSUIElement app's menu bar is invisible
+            // unless it is frontmost, so the app-menu toggle was effectively
+            // unreachable.
+            // Plain text, not an SF Symbol: "touchbar" does not exist as a symbol,
+            // so the button rendered as an invisible zero-width control.
+            Button {
+                model.setTouchBarPetEnabled(!model.touchBarPetEnabled)
+            } label: {
+                Text(model.touchBarPetEnabled ? "On bar" : "Off bar")
+                    .font(.system(size: 10, weight: .semibold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(model.touchBarPetEnabled
+                                  ? Color.accentColor.opacity(0.85)
+                                  : Color.white.opacity(0.14))
+                    )
+                    .foregroundStyle(model.touchBarPetEnabled ? Color.black : Color.secondary)
+            }
+            .buttonStyle(.plain)
+            .help(model.touchBarPetEnabled ? "Hide pet from Touch Bar" : "Show pet on Touch Bar")
+
             Button {
                 NotificationCenter.default.post(name: .nicholsOpenSettings, object: nil)
             } label: {

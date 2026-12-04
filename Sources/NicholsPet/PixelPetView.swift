@@ -22,7 +22,13 @@ public struct PixelPetView: View {
         GeometryReader { proxy in
             if Self.canRender(proxy.size) {
                 Canvas { context, size in
-                    draw(into: &context, size: size)
+                    var ctx = context
+                    ctx.withCGContext { cg in
+                        cg.setShouldAntialias(false)
+                        cg.interpolationQuality = .none
+                        cg.setAllowsAntialiasing(false)
+                    }
+                    draw(into: &ctx, size: size)
                 }
             } else {
                 // F1.3: never leave an empty region.
@@ -42,6 +48,8 @@ public struct PixelPetView: View {
         guard sprite.height > 0, sprite.width > 0, size.height > 0 else { return }
 
         // Fit the grid so each cell lands on an integer number of device pixels.
+        // Height is the constraint: the sprite is 30 rows in a 30 pt slot, so one
+        // cell is one point = exactly 2 device pixels at 2x.
         let cell = (size.height / CGFloat(sprite.height)).rounded(.down)
         guard cell >= 1 else { return }
         let artWidth = cell * CGFloat(sprite.width)
@@ -54,9 +62,10 @@ public struct PixelPetView: View {
         let bobCells = (parameters.bodySquash - 1) * 40
         let bob = (bobCells.rounded()) * cell
         let hop = (parameters.hopCells.rounded()) * cell
+        let reaction = (parameters.reactionCells.rounded()) * cell
         let sway = (parameters.swayCells.rounded()) * cell
         let x0 = ((size.width - artWidth) / 2).rounded() + sway
-        let y0 = ((size.height - artHeight) / 2).rounded() + bob - hop
+        let y0 = ((size.height - artHeight) / 2).rounded() + bob - hop - reaction
 
         let tint = species.palette
         // Closed eyes are drawn by skipping the ink cells on the eye rows, which
@@ -70,8 +79,19 @@ public struct PixelPetView: View {
                 if eyesClosed && role == .ink && isEyeRow(rowIndex, sprite: sprite) { continue }
 
                 let x = x0 + CGFloat(colIndex) * cell
-                let rect = CGRect(x: x, y: y, width: cell, height: cell)
-                context.fill(Path(rect), with: .color(color(for: role, tint: tint)))
+                // Align every cell to the device-pixel grid and fill edge to edge,
+                // so no anti-aliasing appears between cells. This is what makes the
+                // pixels read as hard blocks rather than a smoothed drawing.
+                let rect = CGRect(
+                    x: (x * 2).rounded() / 2,
+                    y: (y * 2).rounded() / 2,
+                    width: cell,
+                    height: cell
+                )
+                context.fill(
+                    Path(rect.insetBy(dx: -0.25, dy: -0.25)),
+                    with: .color(color(for: role, tint: tint))
+                )
             }
         }
     }
